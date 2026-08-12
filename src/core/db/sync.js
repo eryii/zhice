@@ -1,0 +1,167 @@
+/* 智策 · 内存 → 库 的写回同步
+ *
+ * 为什么用「脏行 diff」而不是在每个写入点插一行推库代码：
+ * 全站有几十处 `o.status = ...; store.save()`，逐个挂钩子既啰嗦又容易漏。
+ * 这里改成订阅 store 的版本号，防抖后把变化的行挑出来批量 upsert——
+ * 页面和 engine 都不需要知道有没有数据库这回事，分层约束保住了。
+ */
+import { getState, subscribeStore } from '../store.js';
+import { emit } from '../bus.js';
+import {
+  isRemote, pushOrders, pushRun, pushMessage, pushAudit,
+  pushGuardrailHits, pushSkill, pushScene, pushEval,
+} from './repo.js';
+
+const DEBOUNCE = 900;
+
+/** 上一次已推送的内容指纹：table → Map(key → hash) */
+let shipped = null;
+let timer = null;
+let unsub = null;
+let pending = false;
+
+const hash = (o) => JSON.stringify(o);
+
+function emptyShipped() {
+  return {
+    orders: new Map(), runs: new Map(), inbox: new Map(),
+    audit: new Map(), hits: new Map(), skills: new Map(),
+    scenes: new Map(), evals: new Map(),
+  };
+}
+
+/** 把当前内存状态整体记为「已推送」——水合之后调用，避免把刚拉下来的数据又推回去 */
+export function markAllShipped() {
+  const st = getState();
+  shipped = emptyShipped();
+  st.orders.forEach((o) => shipped.orders.set(o.id, hash(o)));
+  st.runs.forEach((r) => shipped.runs.set(r.id, hash(r)));
+  st.inbox.forEach((m) => shipped.inbox.set(m.id, hash(m)));
+  st.audit.forEach((a) => shipped.audit.set(auditKey(a), 1));
+  st.guardrailHits.forEach((h) => shipped.hits.set(hitKey(h), 1));
+  st.skills.forEach((k) => shipped.skills.set(k.id, hash(k)));
+  st.scenes.forEach((s) => shipped.scenes.set(s.code, hash(s)));
+  st.evals.forEach((e) => shipped.evals.set(e.id, hash(e)));
+}
+
+// 审计与合规命中没有主键，用内容组合当幂等键
+const auditKey = (a) => `${a.time}|${a.who}|${a.action}|${a.detail}`;
+const hitKey = (h) => `${h.time}|${h.rule}|${h.scene}|${h.detail}`;
+
+function flush() {
+  if (!isRemote()) return;
+  if (!shipped) markAllShipped();
+  const st = getState();
+
+  /* 工单：批量 upsert 变化的 */
+  const dirtyOrders = [];
+  st.orders.forEach((o) => {
+    const h = hash(o);
+    if (shipped.orders.get(o.id) !== h) {
+      dirtyOrders.push(o);
+      shipped.orders.set(o.id, h);
+    }
+  });
+  if (dirtyOrders.length) {
+    pushOrders(dirtyOrders, () => dirtyOrders.forEach((o) => shipped.orders.delete(o.id)));
+  }
+
+  /* 推送台账 */
+  st.runs.forEach((r) => {
+    const h = hash(r);
+    if (shipped.runs.get(r.id) !== h) {
+      shipped.runs.set(r.id, h);
+      if (!r.historical) pushRun(r, () => shipped.runs.delete(r.id));
+    }
+  });
+
+  /* 收件箱（含回执推进） */
+  st.inbox.forEach((m) => {
+    const h = hash(m);
+    if (shipped.inbox.get(m.id) !== h) {
+      shipped.inbox.set(m.id, h);
+      pushMessage(m, () => shipped.inbox.delete(m.id));
+    }
+  });
+
+  /* 审计流水：只增不改 */
+  st.audit.forEach((a) => {
+    const k = auditKey(a);
+    if (!shipped.audit.has(k)) {
+      shipped.audit.set(k, 1);
+      pushAudit(a, () => shipped.audit.delete(k));
+    }
+  });
+
+  /* 合规命中：只增不改，攒一批一起发 */
+  const newHits = [];
+  st.guardrailHits.forEach((h) => {
+    const k = hitKey(h);
+    if (!shipped.hits.has(k)) {
+      shipped.hits.set(k, 1);
+      newHits.push(h);
+    }
+  });
+  if (newHits.length) {
+    pushGuardrailHits(newHits, () => newHits.forEach((h) => shipped.hits.delete(hitKey(h))));
+  }
+
+  /* 配置类：Skill / 场景 / 评测用例 */
+  st.skills.forEach((k) => {
+    const h = hash(k);
+    if (shipped.skills.get(k.id) !== h) {
+      shipped.skills.set(k.id, h);
+      pushSkill(k, () => shipped.skills.delete(k.id));
+    }
+  });
+  st.scenes.forEach((s) => {
+    const h = hash(s);
+    if (shipped.scenes.get(s.code) !== h) {
+      shipped.scenes.set(s.code, h);
+      pushScene(s, () => shipped.scenes.delete(s.code));
+    }
+  });
+  st.evals.forEach((e) => {
+    const h = hash(e);
+    if (shipped.evals.get(e.id) !== h) {
+      shipped.evals.set(e.id, h);
+      pushEval(e, () => shipped.evals.delete(e.id));
+    }
+  });
+
+  if (pending) {
+    pending = false;
+    emit('repo:synced', { orders: dirtyOrders.length });
+  }
+}
+
+function schedule() {
+  if (!isRemote()) return;
+  pending = true;
+  clearTimeout(timer);
+  timer = setTimeout(flush, DEBOUNCE);
+}
+
+export function startSync() {
+  if (unsub) return;
+  unsub = subscribeStore(schedule);
+}
+
+export function stopSync() {
+  if (unsub) { unsub(); unsub = null; }
+  clearTimeout(timer);
+  shipped = null;
+}
+
+/** 立即把积压的变化推上去（切走数据源或手动「同步」时用） */
+export function flushNow() {
+  clearTimeout(timer);
+  flush();
+}
+
+/** 全量重推：把所有行当成没同步过再来一遍，用于失败后手动补救 */
+export function resyncAll() {
+  shipped = emptyShipped();
+  clearTimeout(timer);
+  flush();
+}

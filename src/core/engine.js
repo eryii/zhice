@@ -1,0 +1,648 @@
+/* 智策 · 智能体小组引擎
+ * 一次推送的六步编排：筛选 → 取数 → 分析 → 建议 → 审查 → 分发。
+ *
+ * 硬约束（PRD 1.3）：
+ *   · 本文件不碰 DOM，也不 import 任何 React——过程只通过事件总线广播
+ *   · 所有外部依赖走 ports.js 的三个端口
+ *   · 每次推送产出一棵 span 树，每次人工动作写审计流水
+ */
+import * as SEED from './seed.js';
+import { getState, store } from './store.js';
+import { clock } from './clock.js';
+import { emit } from './bus.js';
+import { maskPhone, maskId } from './format.js';
+import { invokeModel, graphQuery, deliver, buildAnalysis } from './ports.js';
+import { claimSignal, isRemote } from './db/repo.js';
+import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
+import { getLLMConfig } from './llm.js';
+import { routeAssignee, escalationChain, profile } from './org.js';
+import { FED_SOURCES } from './privacy/federated.js';
+
+const st = () => getState();
+const BANNED = ['必然违约', '肯定坏账', '保证收益', '稳赚', '必涨'];
+const AGENT_NAMES = {};
+SEED.AGENTS.forEach((a) => { AGENT_NAMES[a.id] = a.name; });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const managerRole = (c) => (c && c.managerId ? c.managerId : null);
+
+/* ---------- 建议卡合成 ---------- */
+function buildAdvice(scene, customer, analysis, script) {
+  const high = ['红', '橙'].includes(script.level);
+  if (scene.engine === 'mk') {
+    const prodMap = {
+      'MK-01': ['对公结算套餐（含网银）', '薪管家代发方案'],
+      'MK-07': ['中期票据承销', '银团贷款安排'],
+    };
+    const prods = prodMap[scene.code] || ['现金管理·天添利'];
+    return {
+      actions: [
+        { title: '3 日内上门拜访', owner: '客户经理', priority: '高' },
+        { title: `推介产品：${prods.join('、')}`, owner: '客户经理', priority: '高' },
+        { title: '拜访后 24h 内回填走访结论', owner: '客户经理', priority: '中' },
+      ],
+      script: scene.code === 'MK-07'
+        ? '「贵集团中票 11 月初到期，我们注意到当前利率窗口较发行时下行约 40BP。我行承销团队可以在两周内出具续发方案，且承销不占用贵集团在我行的信贷额度——想约您本周做一次 30 分钟的方案预沟通。」'
+        : '「恭喜公司落户高新区！园区里已有 12 家科技企业在用我行的结算+代发组合，开户当天网银即可用。我们把材料清单提前发您，上门一次办结，不耽误公司开业节奏。」',
+      products: prods,
+      successProb: scene.code === 'MK-07' ? 0.44 : 0.58,
+      estValue: scene.code === 'MK-07' ? 15000 : 300,
+    };
+  }
+  return {
+    actions: high
+      ? [
+        { title: '4 小时内完成首轮风险排查并反馈', owner: '风控专员', priority: '紧急' },
+        { title: '冻结新增用信，提交授信复审', owner: '信贷审查', priority: '高' },
+        { title: '视排查结论决定是否启动资产保全', owner: '风控专员', priority: '高' },
+      ]
+      : [{ title: '纳入观察名单，双周复查', owner: '风控专员', priority: '中' }],
+    script: null,
+    successProb: null,
+    estValue: null,
+  };
+}
+
+/* ---------- 审查员：合规检查（独立强制环节） ---------- */
+function runGuardrails(scene, analysis, advice, script, spanEvents, opt = {}) {
+  const banned = opt.banned || BANNED;
+  const gate = opt.confidenceGate ?? 0.6;
+  const hits = [];
+  const now = clock.now();
+  const record = (rule, detail, action) => {
+    const hit = { time: now, rule, scene: scene.code, detail, action };
+    hits.push(hit);
+    st().guardrailHits.unshift(hit);
+    spanEvents.push({ time: Date.now(), name: `guardrail.${rule}`, payload: detail });
+  };
+
+  // 1) 敏感信息脱敏
+  const raw = `${script.detail || ''} ${analysis.conclusion}`;
+  const phone = opt.maskPII === false ? null : raw.match(/1[3-9]\d{9}/);
+  const idno = opt.maskPII === false ? null : raw.match(/\d{17}[\dX]/);
+  if (phone || idno) {
+    if (phone) script.detail = script.detail.replace(phone[0], maskPhone(phone[0]));
+    if (idno) script.detail = script.detail.replace(idno[0], maskId(idno[0]));
+    record(
+      'mask',
+      `命中敏感信息（${phone ? '手机号' : ''}${phone && idno ? '、' : ''}${idno ? '证件号' : ''}），已自动改写：${phone ? maskPhone(phone[0]) : ''} ${idno ? maskId(idno[0]) : ''}`,
+      '自动改写',
+    );
+  }
+
+  // 2) 禁用话术 → 打回重生成
+  let regenerated = false;
+  banned.forEach((p) => {
+    if (analysis.conclusion.includes(p) || analysis.points.some((x) => x.text.includes(p))) {
+      const before = analysis.conclusion;
+      analysis.conclusion = analysis.conclusion
+        .replace(/后续必然违约，建议立即压退/g, '存在较高违约风险，建议审慎评估后有序压退')
+        .replace(new RegExp(p, 'g'), '存在较高风险');
+      analysis.points.forEach((x) => { x.text = x.text.replace(new RegExp(p, 'g'), '存在较高风险'); });
+      record('banned', `命中禁用话术「${p}」，已打回重生成（第 1 次）。改写前：${before.slice(0, 40)}…`, '打回重生成');
+      regenerated = true;
+    }
+  });
+
+  // 3) 依据可溯
+  const missing = opt.requireEvidence === false ? 0 : analysis.points.filter((p) => !p.evidence).length;
+  if (missing > 0) {
+    analysis.confidence = Math.min(analysis.confidence, 0.58);
+    record('evidence', `${missing} 个要点缺少 evidence 引用（Skill v${analysis.skillVersion}），标记低置信`, '标低置信 + 人工复核');
+  }
+
+  // 4) 置信度门禁
+  let humanReview = false;
+  if (analysis.confidence < gate) {
+    humanReview = true;
+    record('confidence', `置信度 ${analysis.confidence.toFixed(2)} < ${gate}，转人工复核队列`, '转人工复核');
+  }
+
+  // 5) 高风险人工确认
+  if (['红', '橙'].includes(script.level) && scene.engine === 'rk') {
+    humanReview = true;
+    record('humanreview', `风险等级 ${script.level}，按门禁要求主管确认后触达（演示环境自动视为已确认）`, '主管确认');
+  }
+
+  return { hits, humanReview, regenerated, verdict: humanReview ? '放行（附人工复核标记）' : '放行' };
+}
+
+/* ---------- 主流程 ---------- */
+const pendingConfirms = {}; // runId -> resolve
+
+export async function run(sceneCode, opts = {}) {
+  const scenarioKey = opts.scenario || 'normal';
+  const scene = store.scene(sceneCode);
+  if (!scene || !scene.impl) throw new Error(`场景未实现：${sceneCode}`);
+
+  const scripts = SEED.SCENARIO_SCRIPTS[sceneCode] || {};
+  const fallback = JSON.parse(JSON.stringify(
+    scripts[scenarioKey] || scripts.normal || scene.wizardScript
+    || { customer: null, level: '绿', title: `${scene.name} 信号命中`, detail: scene.signal },
+  ));
+
+  // 接了数据湖就真的去信号事实表里领一条未消费的信号；
+  // 领不到（或本地模式）才回落到内置剧本，保证断网也能演示。
+  let script = fallback;
+  let signalFromLake = null;
+  if (isRemote() && !opts.forceScript) {
+    try {
+      // fromLeads：不限定客户，直接取模型线索队列里分值最高的一条
+      const target = opts.fromLeads ? null : (opts.customerId || fallback.customer);
+      const picked = await claimSignal(sceneCode, target);
+      if (picked) { script = picked; signalFromLake = picked; }
+    } catch (e) {
+      console.warn('[engine] 数据湖取信号失败，回落到内置剧本', e);
+    }
+  }
+
+  const skill = store.skillByScene(sceneCode);
+  const skillVer = opts.skillVersion || (skill ? skill.active : '-');
+  const customer = script.customer ? store.customer(script.customer) : null;
+  const flow = normalizeFlow(scene);
+  const delay = opts.fast ? 30 : (opts.stepMs || 520);
+
+  const runId = store.nextRunId();
+  const t0 = Date.now();
+  const runRec = {
+    id: runId, scene: sceneCode, engine: scene.engine, time: clock.now(),
+    skillVersion: skillVer, source: opts.source || 'manual', status: 'running',
+    durMs: 0, counts: { signals: 0, orders: 0, delivered: 0 }, degraded: false,
+    guardrails: 0, spans: [], scenario: signalFromLake ? 'lake' : scenarioKey,
+    signalId: signalFromLake ? signalFromLake.id : null,
+  };
+  st().runs.unshift(runRec);
+  emit('run:start', { runId, scene: sceneCode, flow });
+
+  const span = (name, kind, parent) => {
+    const s = {
+      spanId: `sp-${runRec.spans.length}-${Math.random().toString(36).slice(2, 7)}`,
+      parentSpanId: parent, name, kind,
+      start: Date.now() - t0, end: null, status: 'ok', attrs: {}, events: [],
+    };
+    runRec.spans.push(s);
+    return s;
+  };
+
+  const root = span(`squad.run · ${sceneCode}`, 'squad', null);
+  root.attrs = { 'skill.version': skillVer, scenario: scenarioKey, source: runRec.source };
+
+  let analysis = null;
+  let advice = null;
+  let guard = null;
+  let order = null;
+  const extraOrders = [];
+
+  // 同类节点可多实例，用出现次数区分职责（第二个分析员做交叉复核）
+  const seen = {};
+  let priorConclusion = null;
+
+  for (const node of flow) {
+    const agentId = node.type;
+    const meta = NODE_TYPES[agentId] || { name: agentId };
+    seen[agentId] = (seen[agentId] || 0) + 1;
+    const nth = seen[agentId];
+    const label = nth > 1 ? `${meta.name} #${nth}` : meta.name;
+
+    emit('agent:start', { runId, agent: node.nid, type: agentId });
+    const s = span(`${meta.kind === 'control' ? 'control' : 'agent'}.${agentId} · ${label}`,
+      meta.kind === 'control' ? 'guardrail' : 'agent', root.spanId);
+    await sleep(delay * (0.6 + Math.random() * 0.7));
+
+    /* ---- 人工确认：独立控制节点，可插在任意位置 ---- */
+    if (agentId === 'confirm') {
+      if (opts.autoConfirm) {
+        s.events.push({ time: Date.now() - t0, name: 'human.confirmed', payload: '（快速模式自动确认）' });
+      } else {
+        s.status = 'awaiting_human';
+        emit('agent:waiting', { runId, agent: node.nid, advice, analysis, role: cfg(node, 'role') });
+        await new Promise((resolve) => { pendingConfirms[runId] = resolve; });
+        s.status = 'ok';
+        s.events.push({ time: Date.now() - t0, name: 'human.confirmed', payload: '人工确认通过' });
+      }
+      s.attrs = { 确认角色: profile(cfg(node, 'role'))?.title || '主管' };
+      s.end = Date.now() - t0;
+      emit('agent:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+      continue;
+    }
+
+    if (agentId === 'filter') {
+      st().signals.unshift({
+        id: signalFromLake ? signalFromLake.id : store.nextSigId(),
+        scene: sceneCode, customerId: script.customer,
+        level: script.level, title: script.title, time: clock.now(), status: 'picked',
+      });
+      runRec.counts.signals = script.batch ? script.batch.length : 1;
+      const minLevel = cfg(node, 'minLevel');
+      const lvIdx = LEVEL_ORDER.indexOf(script.level);
+      const minIdx = LEVEL_ORDER.indexOf(minLevel);
+      // 认不出的等级一律放行，绝不能因为词表对不上就把信号静默丢掉
+      const dropped = lvIdx >= 0 && minIdx >= 0 && lvIdx < minIdx;
+      s.attrs = {
+        命中信号: runRec.counts.signals,
+        信号来源: signalFromLake ? `数据湖 lake_signals · ${signalFromLake.source}` : '内置剧本',
+        去重合并: `同源 ${cfg(node, 'dedupHours')}h 窗口`,
+        紧急度: `${script.level}级`,
+        等级门槛: minLevel,
+      };
+      if (dropped) {
+        // 低于门槛：整条流水线在此终止，不再往下走
+        s.status = 'degraded';
+        s.attrs.结果 = `低于最低处理等级「${minLevel}」，信号已丢弃`;
+        s.end = Date.now() - t0;
+        emit('agent:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+        runRec.status = 'ok';
+        runRec.durMs = Date.now() - t0;
+        root.end = runRec.durMs;
+        store.save();
+        emit('run:done', { runId, order: null, run: runRec });
+        return { run: runRec, order: null, extraOrders: [], filtered: true };
+      }
+      if (signalFromLake) {
+        s.attrs['信号 ID'] = signalFromLake.id;
+        if (signalFromLake.model) {
+          s.attrs['模型'] = `${signalFromLake.model} v${signalFromLake.modelVersion}`;
+          s.attrs['模型分值'] = signalFromLake.score;
+          s.events.push({
+            time: Date.now() - t0,
+            name: 'lead.reasons',
+            payload: (signalFromLake.reasonCodes || []).join('；'),
+          });
+        }
+      }
+      s.events.push({ time: Date.now() - t0, name: 'signal.picked', payload: script.title });
+    }
+
+    if (agentId === 'collect') {
+      const tools = cfg(node, 'tools') || defaultTools(scene);
+      const fedTools = cfg(node, 'fedTools') || [];
+      for (const tname of [...tools, ...fedTools]) {
+        const meta = TOOLS[tname] || { name: tname, from: '—' };
+        const ts = span(`tool.${tname}`, 'tool', s.spanId);
+        await sleep(opts.fast ? 10 : 90 + Math.random() * 120);
+        ts.end = Date.now() - t0;
+        let ret = 'mock 数据包';
+        if (tname === 'graph_query') {
+          ret = customer ? `${graphQuery(customer.id, null, 1).nodes.length} 个关联主体` : '0';
+        }
+        ts.attrs = { 来源: meta.from, 入参: script.customer || '-', 返回: ret };
+        if (meta.federated) {
+          // 真跑隐私计算协议：DH-PSI 求交 + 加法秘密分享安全求和。
+          // 参与方数据是合成的，协议是真实的——模幂与分片都在 privacy/ 下实际执行。
+          const fn = FED_SOURCES[tname];
+          const res = customer && fn
+            ? await fn(customer.id, customer.name)
+            : { bin: 1, trace: [], summary: '无客户上下文，跳过' };
+          ts.attrs.返回 = `第 ${res.bin} 档`;
+          ts.attrs.粒度 = meta.grain;
+          ts.attrs.协议 = 'DH-PSI + 加法秘密分享';
+          ts.attrs.隐私约束 = '参与方不交换明细，仅交换建模结果';
+          ts.attrs.过程 = res.summary;
+          res.trace.forEach((x) => ts.events.push({
+            time: Date.now() - t0,
+            name: `privacy.${x.phase}`,
+            payload: `[${x.party}] ${x.detail}${x.note ? `｜${x.note}` : ''}`,
+          }));
+          ts.events.push({
+            time: Date.now() - t0,
+            name: 'privacy.binned_only',
+            payload: `${meta.name} → 第 ${res.bin} 档，聚合原值已丢弃`,
+          });
+        }
+      }
+      s.attrs = {
+        工具调用: tools.length + fedTools.length,
+        行内取数: tools.length,
+        联邦取数: fedTools.length || '未接入',
+        上下文包: '客户画像 + 敞口 + 关系 + 知识片段' + (fedTools.length ? ' + 联邦分箱' : ''),
+      };
+    }
+
+    if (agentId === 'analyze') {
+      const realMode = getState().settings.ports.model === 'real';
+      const ms = span(`model.invoke · ${realMode ? getLLMConfig().model : 'claude-fable-5(mock)'}`, 'model', s.spanId);
+      // 真实模式下调用本身就要耗时，不再叠加模拟延迟
+      if (!realMode) await sleep(opts.fast ? 20 : 300 + Math.random() * 300);
+      const sk = (skill?.versions || []).find((v) => v.version === skillVer);
+      // 渐进式加载：常驻上下文的只有 Skill 的 description；
+      // 命中本场景后才展开 prompt；prompt 声明的制度条款再按需取全文。
+      const refIds = sk?.references || [];
+      const refs = refIds
+        .map((id) => SEED.KNOWLEDGE.find((k) => k.id === id))
+        .filter(Boolean);
+      if (refs.length) {
+        const rs = span(`skill.load_references · ${refIds.join(', ')}`, 'tool', s.spanId);
+        await sleep(opts.fast ? 5 : 60 + Math.random() * 80);
+        rs.end = Date.now() - t0;
+        rs.attrs = {
+          按需加载: `${refs.length} / ${SEED.KNOWLEDGE.length} 条`,
+          条款: refs.map((k) => k.title).join('；'),
+          说明: '未引用的条款不进入上下文',
+        };
+      }
+      const res = await invokeModel({
+        agent: 'analyze', scene, skillVer, customer, script, simulate: script.simulate,
+        skillPrompt: sk?.prompt,
+        skillRefs: refs,
+        lead: signalFromLake && signalFromLake.model ? signalFromLake : null,
+      });
+      ms.end = Date.now() - t0;
+      if (res.model) ms.name = `model.invoke · ${res.model}`;
+      if (res.degraded) {
+        runRec.degraded = true;
+        ms.status = 'degraded';
+        ms.attrs = { degraded: true, 原因: res.degradeReason };
+        s.status = 'degraded';
+        analysis = {
+          conclusion: `【规则模板降级】${script.title}。请人工补充分析后处置。`,
+          riskLevel: script.level, confidence: 0.5,
+          points: [{ text: script.detail || script.title, evidence: { field: 'signal.raw', value: script.title } }],
+          skillVersion: skillVer, degraded: true,
+        };
+      } else {
+        analysis = res.data;
+        ms.attrs = {
+          'tokens.in': res.usage.input, 'tokens.out': res.usage.output,
+          'tokens.cached': res.usage.cached, 结构化输出: '符合 outputSchema',
+        };
+      }
+      // 模型证据随分析一并落库，使工单上的判定依据可回溯至具体特征与贡献度
+      if (signalFromLake && signalFromLake.model) {
+        analysis.lead = {
+          id: signalFromLake.id,
+          score: signalFromLake.score,
+          model: signalFromLake.model,
+          modelVersion: signalFromLake.modelVersion,
+          reasonCodes: signalFromLake.reasonCodes || [],
+          features: signalFromLake.modelFeatures || {},
+        };
+      }
+      /* 第二个及以后的分析员执行交叉复核：结论分歧则下调置信度并留痕 */
+      if (nth > 1 && priorConclusion) {
+        const agree = analysis.conclusion === priorConclusion;
+        if (agree) {
+          analysis.crossCheck = { agree: true };
+          s.events.push({ time: Date.now() - t0, name: 'crosscheck.agreed', payload: '交叉复核结论一致' });
+        } else {
+          analysis.confidence = Math.max(0.3, analysis.confidence - 0.15);
+          analysis.crossCheck = { agree: false, prior: priorConclusion.slice(0, 60) };
+          s.events.push({
+            time: Date.now() - t0,
+            name: 'crosscheck.diverged',
+            payload: '与前序分析结论不一致，置信度下调 0.15',
+          });
+        }
+        s.attrs['交叉复核'] = agree ? '一致' : '分歧';
+      }
+      priorConclusion = analysis.conclusion;
+
+      s.attrs = {
+        ...s.attrs,
+        结论: `${analysis.conclusion.slice(0, 50)}…`,
+        置信度: analysis.confidence,
+        要点数: analysis.points.length,
+      };
+    }
+
+    if (agentId === 'advise') {
+      advice = buildAdvice(scene, customer, analysis, script);
+      const cap = cfg(node, 'maxActions');
+      if (advice.actions.length > cap) advice.actions = advice.actions.slice(0, cap);
+      s.attrs = { 行动项: advice.actions.length, 匹配产品: (advice.products || []).join('、') || '—' };
+    }
+
+    if (agentId === 'review') {
+      if (!analysis) {
+        analysis = { conclusion: script.title, riskLevel: script.level, confidence: 0.9, points: [], skillVersion: skillVer };
+      }
+      guard = runGuardrails(scene, analysis, advice, script, s.events, {
+        banned: cfg(node, 'banned'),
+        confidenceGate: cfg(node, 'confidenceGate'),
+        maskPII: cfg(node, 'maskPII'),
+        requireEvidence: flow.some((n) => n.type === 'analyze' && cfg(n, 'requireEvidence')),
+      });
+      runRec.guardrails = guard.hits.length;
+      s.attrs = { 命中: `${guard.hits.length} 条`, 结论: guard.verdict, 人工复核: guard.humanReview ? '是' : '否' };
+      if (guard.regenerated) s.attrs.重生成 = '1 次';
+    }
+
+    if (agentId === 'dispatch') {
+      // 渠道来自节点配置；老场景用 scene.silent/scene.channel 声明，这里做一次回落
+      const ch0 = (node.config || {}).channel
+        || (scene.silent ? (scene.channel || 'mail') : 'todo');
+      const makesOrder = ch0 === 'todo';
+      const targets = script.batch || (script.customer ? [script.customer] : [null]);
+      for (const cid of targets) {
+        const c = cid ? store.customer(cid) : null;
+        // 属地路由：归属客户经理 → 属地支行 × 客户类型 → 沿机构树上收 → 省行条线部门
+        const route = routeAssignee(c, scene.engine);
+        const assignee = route.to;
+
+        if (makesOrder) {
+          const o = {
+            id: store.nextOrderId(), scene: sceneCode, engine: scene.engine, customerId: cid,
+            title: `${c ? c.name : ''} · ${scene.name}`, level: script.level, status: 'NEW',
+            assignee, orgId: c ? c.orgId : null, routeReason: route.reason,
+            createdAt: clock.now(), slaDue: clock.now() + (scene.sla || 24) * 3600e3,
+            aiSummary: analysis ? analysis.conclusion : script.title,
+            analysis, advice, runId, humanReview: guard ? guard.humanReview : false,
+            value: advice ? advice.estValue : null, prob: advice ? advice.successProb : null,
+            timeline: [
+              { time: clock.now(), text: `AI 推送生成工单（${runId} · Skill v${skillVer}）` },
+              { time: clock.now(), text: `派单至 ${profile(assignee)?.name || assignee}：${route.reason}` },
+            ],
+            signalId: signalFromLake ? signalFromLake.id : null,
+          };
+          if (cid !== targets[0]) { o.analysis = null; o.aiSummary = script.title; } // 批量副单简化
+          st().orders.unshift(o);
+          if (!order) order = o; else extraOrders.push(o);
+          runRec.counts.orders++;
+
+          deliver({
+            to: assignee, channel: 'todo',
+            title: `【${scene.engine === 'mk' ? '商机' : '风险'}·${script.level}级】${o.title}`,
+            body: o.aiSummary.slice(0, 60), orderId: o.id,
+          });
+        } else {
+          const ch = ch0;
+          deliver({
+            to: assignee, channel: ch,
+            title: `${ch === 'mail' ? '【邮件】' : '【信息号】'}${script.title}`,
+            body: analysis ? analysis.conclusion : (script.detail || script.title),
+          });
+        }
+
+        runRec.counts.delivered++;
+        const ds = span(`delivery.${ch0}`, 'delivery', s.spanId);
+        ds.end = Date.now() - t0;
+        ds.attrs = {
+          收件人: profile(assignee)?.title || assignee,
+          路由依据: route.reason,
+          渠道: makesOrder ? '待办+工单' : (ch0 === 'imsg' ? '信息号' : '邮件'),
+        };
+      }
+
+      // ---- 双擎联动：风险 → 营销刹车 ----
+      if (scene.brake && script.level === '红' && script.customer) {
+        const frozen = st().orders.filter(
+          (o) => o.customerId === script.customer && o.engine === 'mk' && ['NEW', 'WORKING'].includes(o.status),
+        );
+        frozen.forEach((o) => {
+          o.status = 'FROZEN';
+          o.timeline.push({ time: clock.now(), text: `双擎联动：${sceneCode} 红色风险命中，营销工单自动冻结（${runId}）` });
+        });
+        if (frozen.length) {
+          s.events.push({ time: Date.now() - t0, name: 'linkage.brake', payload: `冻结在途营销工单 ${frozen.length} 条` });
+          store.audit('系统', '双擎联动·营销刹车', `${customer.name} 红色风险，冻结营销工单 ${frozen.map((o) => o.id).join('、')}`);
+        emit('linkage:brake', { customer: script.customer, count: frozen.length });
+        }
+      }
+      s.attrs = { 触达: `${runRec.counts.delivered} 人次`, 生成工单: runRec.counts.orders };
+    }
+
+    s.end = Date.now() - t0;
+    emit('agent:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+  }
+
+  root.end = Date.now() - t0;
+  runRec.durMs = root.end;
+  runRec.status = runRec.degraded ? 'degraded' : 'ok';
+  store.save();
+  emit('run:done', { runId, order, run: runRec });
+  return { run: runRec, order, extraOrders };
+}
+
+export function confirmPending(runId) {
+  const r = pendingConfirms[runId];
+  if (r) { delete pendingConfirms[runId]; r(); return true; }
+  return false;
+}
+
+/* ---------- 关联排查：顺着担保 / 股权关系查一圈 ---------- */
+export async function relatedScan(seedCustomerId, edgeTypes) {
+  const { nodes } = graphQuery(seedCustomerId, edgeTypes || ['guarantee'], 2);
+  const members = nodes.filter((id) => id !== seedCustomerId);
+  const runId = store.nextRunId();
+  const t0 = Date.now();
+  const runRec = {
+    id: runId, scene: 'RK-02', engine: 'rk', time: clock.now(),
+    skillVersion: (store.skillByScene('RK-02') || {}).active || '-',
+    source: 'related-scan', status: 'ok', durMs: 0,
+    counts: { signals: members.length, orders: 0, delivered: 0 },
+    degraded: false, guardrails: 0, spans: [], scenario: 'related-scan',
+  };
+  st().runs.unshift(runRec);
+
+  const seed = store.customer(seedCustomerId);
+  const root = {
+    spanId: 'sp-root', parentSpanId: null, name: 'graph.relatedScan · 担保圈排查', kind: 'graph',
+    start: 0, end: null, status: 'ok',
+    attrs: { 种子客户: seed.name, 关系类型: (edgeTypes || ['guarantee']).join(','), 圈内主体: nodes.length },
+    events: [],
+  };
+  runRec.spans.push(root);
+
+  const created = [];
+  for (const cid of members) {
+    const c = store.customer(cid);
+    // 圈内每户按各自属地派单——同一个担保圈可能横跨多个支行
+    const route = routeAssignee(c, 'rk');
+    const o = {
+      id: store.nextOrderId(), scene: 'RK-02', engine: 'rk', customerId: cid,
+      title: `${c.name} · 担保圈传导排查（风险源：${seed.name}）`, level: '橙', status: 'NEW',
+      assignee: route.to, orgId: c.orgId, routeReason: route.reason,
+      createdAt: clock.now(), slaDue: clock.now() + 24 * 3600e3,
+      aiSummary: `风险源 ${seed.name} 劣变，${c.name} 处于同一担保圈，须核查代偿能力与自身经营状况`,
+      analysis: null, advice: null, runId,
+      timeline: [
+        { time: clock.now(), text: `关联排查批量生成（${runId}）` },
+        { time: clock.now(), text: `派单至 ${profile(route.to)?.name || route.to}：${route.reason}` },
+      ],
+    };
+    st().orders.unshift(o);
+    created.push(o);
+    runRec.counts.orders++;
+    runRec.counts.delivered++;
+    runRec.spans.push({
+      spanId: `sp-${cid}`, parentSpanId: root.spanId, name: `order.create · ${c.name}`, kind: 'delivery',
+      start: Date.now() - t0, end: Date.now() - t0 + 40, status: 'ok', attrs: { 工单: o.id }, events: [],
+    });
+    // 批量排查同样是派单，走待办渠道；workorder 渠道只承载升级/督办类流转知会
+    deliver({ to: route.to, channel: 'todo', title: `【排查】${o.title}`, body: o.aiSummary.slice(0, 60), orderId: o.id });
+    emit('scan:progress', { done: created.length, total: members.length, customer: c.name });
+    await sleep(160);
+  }
+
+  root.end = Date.now() - t0;
+  runRec.durMs = root.end;
+  store.audit('系统', '关联排查', `以 ${seed.name} 为源，沿担保关系批量生成排查工单 ${created.length} 条`);
+  store.save();
+  emit('run:done', { runId, run: runRec });
+  emit('scan:done', { created });
+  return created;
+}
+
+/* ---------- 试运行：只产出分析预览，不落工单、不写台账 ---------- */
+export async function preview(sceneCode, skillVersion, scenarioKey, promptOverride) {
+  const scene = store.scene(sceneCode);
+  const scripts = SEED.SCENARIO_SCRIPTS[sceneCode] || {};
+  const script = JSON.parse(JSON.stringify(
+    scripts[scenarioKey || 'normal'] || scripts.normal
+    || { customer: null, level: '绿', title: `${scene.name} 信号命中`, detail: scene.signal },
+  ));
+  const customer = script.customer ? store.customer(script.customer) : null;
+
+  // 真实模式下直接把编辑框里的提示词发给模型，改一个字输出就真的会变
+  if (getState().settings.ports.model === 'real') {
+    const skill = store.skillByScene(sceneCode);
+    const res = await invokeModel({
+      agent: 'analyze', scene, customer, script, skillVer: skillVersion,
+      skillPrompt: promptOverride
+        || (skill?.versions || []).find((v) => v.version === skillVersion)?.prompt,
+    });
+    if (res.degraded) return { degraded: true, degradeReason: res.degradeReason, points: [] };
+    return res.data;
+  }
+
+  const a = buildAnalysis({ scene, customer, script, skillVer: skillVersion });
+
+  // Mock 模式下让"改一句提示词"的效果也看得见
+  if (promptOverride) {
+    if (/一句话|简短|精炼/.test(promptOverride)) a.points = a.points.slice(0, 2);
+    if (/敞口|金额/.test(promptOverride) && customer) {
+      a.conclusion += `（当前用信敞口 ${customer.exposure.used} 万）`;
+    }
+    if (/英文|English/i.test(promptOverride)) a.conclusion = `[EN] ${a.conclusion}`;
+  }
+  return a;
+}
+
+/* ---------- SLA 超时三级升级巡检（走虚拟时钟） ---------- */
+export function checkEscalation() {
+  const now = clock.now();
+  let n = 0;
+  st().orders.forEach((o) => {
+    if (['NEW', 'WORKING'].includes(o.status) && o.slaDue && o.slaDue < now && o.engine === 'rk' && !o._autoEsc) {
+      o.status = 'ESCALATED';
+      o._autoEsc = true;
+      o.escalated = (o.escalated || 0) + 1;
+      // 沿组织树向上取下一级：客户经理 → 支行行长 → 二级分行主管 → 省行部门管理员
+      const chain = escalationChain(o.assignee, o.engine);
+      const up = chain[Math.min(o.escalated - 1, chain.length - 1)];
+      const upName = profile(up)?.title || '上级';
+      o.timeline.push({ time: now, text: `SLA 超时，自动升级至${upName}（第 ${o.escalated} 级）` });
+      if (up) {
+        deliver({ to: up, channel: 'workorder', title: `【督办】${o.id} SLA 超时升级`, body: o.title, orderId: o.id });
+      }
+      n++;
+    }
+  });
+  if (n) {
+    store.save();
+    emit('sla:escalated', { count: n });
+  }
+  return n;
+}
+
+export { BANNED };

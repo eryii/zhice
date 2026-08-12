@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>智策 · 银行营销风控双擎智能体平台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M5.6%2019.7A11%2011%200%200%201%2016%205%22%20stroke%3D%22%232a78d6%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M26.4%2012.3A11%2011%200%200%201%2016%2027%22%20stroke%3D%22%23eb6834%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%223.7%22%20fill%3D%22%232a78d6%22%2F%3E%3C%2Fsvg%3E">
+<script>
+  // 在首屏绘制前定好主题，避免深色模式下的白闪
+  try {
+    var s = JSON.parse(localStorage.getItem('zhice-state-v4') || '{}');
+    var t = (s.settings && s.settings.theme) || 'system';
+    var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-density', (s.settings && s.settings.density) || 'default');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

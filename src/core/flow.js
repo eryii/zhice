@@ -1,0 +1,248 @@
+/* 智策 · 编排模型
+ *
+ * 场景的执行流水线由一串节点组成，而不再是一个 squad 字符串数组。
+ * 升级的意义在于三件事：
+ *   · 同类节点可多实例（两个取数员取不同工具集；二次分析员做交叉复核）
+ *   · 人工确认点成为独立节点，可插在任意位置，而非写死在建议员之后
+ *   · 顺序可调，但受硬约束校验（审查员必须在分发员之前等）
+ *
+ * 运行时是顺序执行，所以流水线是线性的——不引入坐标与任意连线，
+ * 那些在这个执行模型下没有语义。
+ */
+
+export const NODE_TYPES = {
+  filter: {
+    type: 'filter', name: '筛选员', kind: 'agent',
+    role: '扫描信号、去重合并、初判紧急度',
+    singleton: true, pinned: 'head', removable: false,
+  },
+  collect: {
+    type: 'collect', name: '取数员', kind: 'agent',
+    role: '查图谱、调工具补上下文',
+    singleton: false, removable: true,
+  },
+  analyze: {
+    type: 'analyze', name: '分析员', kind: 'agent',
+    role: '结构化分析：结论/要点/依据/置信度',
+    singleton: false, removable: true,
+  },
+  advise: {
+    type: 'advise', name: '建议员', kind: 'agent',
+    role: '匹配产品、处置动作、生成话术',
+    singleton: false, removable: true,
+  },
+  review: {
+    type: 'review', name: '审查员', kind: 'agent',
+    role: '脱敏、禁用话术、依据核验、门禁',
+    singleton: true, removable: false,
+  },
+  dispatch: {
+    type: 'dispatch', name: '分发员', kind: 'agent',
+    role: '解析收件人、选择渠道、触发联动',
+    singleton: true, pinned: 'tail', removable: false,
+  },
+  confirm: {
+    type: 'confirm', name: '人工确认', kind: 'control',
+    role: '暂停流转，等待指定角色确认',
+    singleton: false, removable: true,
+  },
+};
+
+export const AGENT_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'agent');
+export const CONTROL_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'control');
+
+let seq = 0;
+export const newNid = (type) => `${type}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+
+/**
+ * 把场景归一化成节点列表。
+ * 老数据只有 squad + intervention，这里向后兼容地转换一次。
+ */
+export function normalizeFlow(scene) {
+  if (Array.isArray(scene.flow) && scene.flow.length) return scene.flow;
+
+  const squad = scene.squad || ['filter', 'dispatch'];
+  const flow = [];
+  // nid 必须是确定性的：界面与引擎各自调用一次 normalizeFlow，
+  // 若用时间戳生成 id，两边算出的节点 id 对不上，运行时节点就永远不会点亮。
+  const push = (t, config) => flow.push({ nid: `${t}-${flow.length}`, type: t, ...(config ? { config } : {}) });
+  squad.forEach((t) => {
+    if (!NODE_TYPES[t]) return;
+    push(t);
+    // 老的 intervention 声明等价于在该智能体之后插一个人工确认节点
+    if ((scene.intervention || {})[t] === 'confirm') push('confirm', { role: 'wang' });
+  });
+  return flow;
+}
+
+/** 节点列表回写场景：同时维护 squad 与 intervention，保证既有逻辑与库结构不变 */
+export function applyFlow(scene, flow) {
+  // 空流水线一定是异常（校验器也不会放行），写进去会让 normalizeFlow 静默回落到 squad，
+  // 表现为"配置莫名其妙丢了"。这里直接拒绝。
+  if (!Array.isArray(flow) || flow.length === 0) return scene;
+  scene.flow = flow;
+  scene.squad = flow.filter((n) => NODE_TYPES[n.type]?.kind === 'agent').map((n) => n.type);
+  const intervention = {};
+  flow.forEach((n, i) => {
+    if (n.type !== 'confirm') return;
+    const prev = [...flow.slice(0, i)].reverse().find((x) => NODE_TYPES[x.type]?.kind === 'agent');
+    if (prev) intervention[prev.type] = 'confirm';
+  });
+  scene.intervention = Object.keys(intervention).length ? intervention : undefined;
+  return scene;
+}
+
+/**
+ * 约束校验。返回 { ok, errors[], warnings[] }。
+ * 硬约束来自执行语义与合规要求，不是随意加的：
+ *   · 筛选员是入口，分发员是出口
+ *   · 审查员必须在分发员之前，否则等于未经合规检查就触达
+ *   · 分析员之前必须有取数员，否则没有上下文可分析
+ */
+export function validateFlow(flow) {
+  const errors = [];
+  const warnings = [];
+  const types = flow.map((n) => n.type);
+  const idxOf = (t) => types.indexOf(t);
+  const countOf = (t) => types.filter((x) => x === t).length;
+
+  if (types[0] !== 'filter') errors.push('流水线必须以筛选员开始');
+  if (types[types.length - 1] !== 'dispatch') errors.push('流水线必须以分发员结束');
+
+  Object.values(NODE_TYPES).filter((t) => t.singleton).forEach((t) => {
+    const c = countOf(t.type);
+    if (c === 0) errors.push(`缺少${t.name}`);
+    if (c > 1) errors.push(`${t.name}只能有一个`);
+  });
+
+  if (idxOf('review') > -1 && idxOf('dispatch') > -1 && idxOf('review') > idxOf('dispatch')) {
+    errors.push('审查员必须排在分发员之前，否则将在未经合规检查的情况下触达');
+  }
+
+  const firstCollect = idxOf('collect');
+  const firstAnalyze = idxOf('analyze');
+  if (firstAnalyze > -1 && (firstCollect === -1 || firstCollect > firstAnalyze)) {
+    errors.push('分析员之前需要有取数员提供上下文');
+  }
+
+  const firstAdvise = idxOf('advise');
+  if (firstAdvise > -1 && (firstAnalyze === -1 || firstAnalyze > firstAdvise)) {
+    warnings.push('建议员之前没有分析员，建议将基于原始信号生成');
+  }
+
+  if (countOf('analyze') > 1) warnings.push('存在多个分析员，后续节点将执行交叉复核并在结论分歧时下调置信度');
+  if (countOf('confirm') > 0 && idxOf('confirm') < idxOf('review')) {
+    warnings.push('人工确认点排在审查员之前，确认时看到的是未经合规改写的初稿');
+  }
+
+  return { ok: errors.length === 0, errors, warnings };
+}
+
+export const nodeLabel = (n) => NODE_TYPES[n.type]?.name || n.type;
+
+/* ============================================================
+ * 节点配置
+ *
+ * Skill 只作用于分析员——它是分析员的系统提示词与版本生命周期。
+ * 其余节点的行为参数在这里声明，由引擎在运行时读取，
+ * 而不是像过去那样按场景编码写死在 engine.js 里。
+ * ============================================================ */
+
+export const TOOLS = {
+  customer_profile: { name: '客户画像', from: '行内' },
+  credit_exposure: { name: '授信敞口', from: '行内' },
+  graph_query: { name: '关系图谱', from: '行内' },
+  news_search: { name: '舆情检索', from: '外部数据源' },
+  policy_lookup: { name: '制度条款', from: '知识库' },
+  product_match: { name: '产品匹配', from: '行内' },
+  collateral: { name: '押品信息', from: '行内' },
+  // 隐私计算：参与方之间不交换明细，只交换建模结果，因此仅返回 1~5 分箱
+  fed_peer_debt: { name: '他行共债水平', from: '隐私计算（联邦）', federated: true, grain: '仅 1~5 分箱' },
+  fed_tax_invoice: { name: '银税联合评分', from: '纵向联邦（银税）', federated: true, grain: '仅 1~5 分箱' },
+};
+
+export const FED_TOOLS = Object.keys(TOOLS).filter((k) => TOOLS[k].federated);
+
+/* 紧急度由低到高。这一份是唯一来源——引擎的门槛比较必须 import 它，
+   不能各处各写一份，否则少一个档位就会让整类信号被静默丢弃。 */
+export const LEVEL_ORDER = ['绿', '黄', '橙', '红'];
+
+export const NODE_CONFIG = {
+  filter: {
+    minLevel: {
+      label: '最低处理等级', type: 'select', options: LEVEL_ORDER, def: '绿',
+      hint: '低于该等级的信号直接丢弃，不进入后续节点',
+    },
+    dedupHours: {
+      label: '去重窗口', type: 'number', unit: '小时', def: 24, min: 1, max: 168,
+      hint: '同源信号在窗口内只处理一次',
+    },
+  },
+  collect: {
+    tools: {
+      label: '取数工具', type: 'tools', def: null,
+      hint: '不选则按场景条线取默认工具集',
+    },
+    fedTools: {
+      label: '隐私计算取数', type: 'fedTools', def: [],
+      hint: '联邦参与方之间不交换明细，只返回分箱结果；勾选后进入上下文的是档位而非原值',
+    },
+  },
+  analyze: {
+    requireEvidence: {
+      label: '要点必须携带依据', type: 'switch', def: true,
+      hint: '关闭后审查员不再因缺少 evidence 下调置信度',
+    },
+  },
+  advise: {
+    maxActions: {
+      label: '行动项上限', type: 'number', def: 3, min: 1, max: 8,
+      hint: '超出部分截断，避免工单动作过多难以执行',
+    },
+  },
+  review: {
+    confidenceGate: {
+      label: '置信度门禁', type: 'number', def: 0.6, min: 0, max: 1, step: 0.05,
+      hint: '低于该值转人工复核队列',
+    },
+    maskPII: {
+      label: '敏感信息脱敏', type: 'switch', def: true,
+      hint: '手机号、证件号自动改写',
+    },
+    banned: {
+      label: '禁用话术', type: 'tags', def: ['必然违约', '肯定坏账', '保证收益', '稳赚', '必涨'],
+      hint: '命中则打回重生成',
+    },
+  },
+  dispatch: {
+    channel: {
+      label: '触达渠道', type: 'select', def: 'todo',
+      options: ['todo', 'mail', 'imsg'],
+      optionLabels: { todo: '待办（生成工单）', mail: '邮件（不生成工单）', imsg: '信息号（不生成工单）' },
+    },
+  },
+  confirm: {
+    role: {
+      label: '确认角色', type: 'user', def: 'wang',
+      hint: '流转暂停后由该角色确认',
+    },
+  },
+};
+
+/** 取节点某项配置，未设置则回落到声明的默认值 */
+export function cfg(node, key) {
+  const schema = (NODE_CONFIG[node?.type] || {})[key];
+  const v = (node?.config || {})[key];
+  if (v === undefined || v === null) return schema ? schema.def : undefined;
+  return v;
+}
+
+/** 场景默认的取数工具集——旧的按场景编码分支挪到这里 */
+export function defaultTools(scene) {
+  if (scene.code === 'RK-01') return ['customer_profile', 'credit_exposure', 'graph_query', 'news_search'];
+  if (scene.engine === 'mk') return ['customer_profile', 'credit_exposure', 'product_match'];
+  return ['customer_profile', 'credit_exposure', 'graph_query', 'policy_lookup'];
+}
+
+/** 该节点是否有可配置项 */
+export const hasConfig = (type) => Object.keys(NODE_CONFIG[type] || {}).length > 0;
