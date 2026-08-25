@@ -7,7 +7,6 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { Card, Table, Tag, Button, Alert, Descriptions, Row, Col, App as AntApp } from 'antd';
-import { isConfigured } from '../../core/db/client.js';
 import { signalBacklog } from '../../core/db/repo.js';
 import { PageHeader, EmptyState } from '../../components/Common.jsx';
 
@@ -25,14 +24,12 @@ export default function Supply() {
   const { message } = AntApp.useApp();
   const [backlog, setBacklog] = useState(null);
   const [loading, setLoading] = useState(false);
-  const connected = isConfigured();
-
   const load = useCallback(async () => {
-    if (!isConfigured()) return;
     setLoading(true);
     try {
       setBacklog(await signalBacklog());
     } catch (e) {
+      setBacklog(null);
       message.error(`读取失败：${e.message}`);
     } finally {
       setLoading(false);
@@ -52,14 +49,14 @@ export default function Supply() {
         icon="journey"
         title="对外供数"
         desc="谁在用这个库、还剩多少条线索没被领走"
-        extra={<Button loading={loading} onClick={load} disabled={!connected}>刷新</Button>}
+        extra={<Button loading={loading} onClick={load}>刷新</Button>}
       />
 
       <Row gutter={[14, 14]}>
         <Col xs={24} lg={10}>
           <Card size="small" title={<>未消费线索 {total > 0 && <Tag color="cyan">{total} 条</Tag>}</>}>
-            {!connected ? (
-              <EmptyState text="尚未连库" hint="到「造数与库表」填连接配置。" />
+            {backlog === null ? (
+              <EmptyState text="读不到库" hint="确认本机 API 服务起着，再点右上角「刷新」。" />
             ) : rows.length ? (
               <Table
                 size="small"

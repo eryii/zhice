@@ -9,7 +9,7 @@ import { getState, subscribeStore } from '../store.js';
 import { emit } from '../bus.js';
 import * as repo from './repo.js';
 
-/* 写回目标可替换：浏览器默认推 Supabase（repo.js），服务端在启动时用
+/* 写回目标可替换：浏览器走 repo.js（HTTP 打到本机 API 服务），服务端在启动时用
  * configureSync() 换成直连 Postgres 的写入器。上面那套脏行 diff 与防抖
  * 两边完全一样，只有"最后一步写到哪儿"不同，所以只把这一层抽出来。
  *

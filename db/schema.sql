@@ -1,19 +1,20 @@
 -- ============================================================
 -- 工小策 · 数据库结构
--- 在 Supabase → SQL Editor 里整段粘贴执行即可（可重复执行）。
+--
+-- 由 docker-compose 挂进 Postgres 容器的 initdb 目录，数据卷为空时自动执行一次；
+-- 手工重放也行（全部 if not exists / or replace，可重复执行）。
 --
 -- 分两层，对应真实银行里的职责边界：
 --
 --   lake_*  数据湖侧：客户主数据、关系图谱、信号事实表。
 --           这些数据平台**不拥有**，只读。真实环境里由数仓 / Hudi 落表，
---           这里由「设置 → 数据湖」的造数控制台批量写入来模拟。
+--           这里由工小数的「造数与库表」批量写入来模拟。
 --
 --   app_*   平台侧：工单、推送台账、Trace、审计、收件箱、Skill、场景、评测。
 --           这些是平台自己产生的，读写。
 --
--- ⚠️ 安全说明：下面的 RLS 策略对 anon 角色完全开放，因为这是一个
---    无后端、无登录的演示程序，anon key 会随前端分发。
---    真实部署必须换成基于 auth.uid() / JWT 的策略，并把 lake_* 收为只读。
+-- 没有 RLS 与 anon 角色：库只监听本机、只被 API 服务用属主角色连，浏览器够不着。
+-- 真实部署要按连库的身份重做授权，并把 lake_* 对平台侧收成只读。
 -- ============================================================
 
 -- ---------- 数据湖侧 ----------
@@ -191,40 +192,6 @@ create table if not exists app_evals (
 );
 create index if not exists idx_app_evals_skill on app_evals (skill);
 
--- ---------- 权限：GRANT 与 RLS 是两层，必须都给 ----------
--- GRANT 决定「这个角色能不能碰这张表」，RLS 决定「能碰哪些行」。
--- 只写 policy 不写 grant，请求会被挡在 42501 permission denied。
--- 真实部署请替换为基于 auth 的策略，并把 lake_* 收成 select only。
-
-grant usage on schema public to anon, authenticated;
-
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'lake_customers','lake_relations','lake_signals',
-    'app_scenes','app_skills','app_orders','app_runs',
-    'app_inbox','app_audit','app_guardrail_hits','app_evals'
-  ] loop
-    -- 表级授权
-    execute format('grant select, insert, update, delete on public.%I to anon, authenticated', t);
-    -- 行级策略
-    execute format('alter table public.%I enable row level security', t);
-    execute format('drop policy if exists demo_all on public.%I', t);
-    execute format(
-      'create policy demo_all on public.%I for all to anon, authenticated using (true) with check (true)', t);
-  end loop;
-end $$;
-
--- bigserial 主键（lake_relations / app_audit / app_guardrail_hits）插入时要用序列
-grant usage, select on all sequences in schema public to anon, authenticated;
-
--- 以后再建的表自动带上同样的授权，省得漏
-alter default privileges in schema public
-  grant select, insert, update, delete on tables to anon, authenticated;
-alter default privileges in schema public
-  grant usage, select on sequences to anon, authenticated;
-
 -- ---------- 便捷视图：给数据湖控制台看行数 ----------
 create or replace view v_table_counts as
   select 'lake_customers'     as table_name, count(*) as rows from lake_customers
@@ -238,5 +205,3 @@ create or replace view v_table_counts as
   union all select 'app_audit',          count(*) from app_audit
   union all select 'app_guardrail_hits', count(*) from app_guardrail_hits
   union all select 'app_evals',          count(*) from app_evals;
-
-grant select on v_table_counts to anon, authenticated;

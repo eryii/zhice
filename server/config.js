@@ -29,6 +29,8 @@ export const config = {
      方便在本机开两个实例调试而不会两边都在按 cron 跑。 */
   scheduler: process.env.SCHEDULER !== 'off',
 
-  /* 前端开发服务器地址，用于 CORS 放行 */
-  webOrigin: (process.env.WEB_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173').split(','),
+  /* 前端地址，用于 CORS 放行。5173 是 vite dev，4173 是 npm run preview——
+     前端与 API 不同源，漏一个就是浏览器控制台里一片被拦下的请求。 */
+  webOrigin: (process.env.WEB_ORIGIN
+    || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173').split(','),
 };

@@ -6,10 +6,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Card, Input, Button, Space, Tag, Alert, Table, Progress,
-  App as AntApp, Row, Col, Segmented, InputNumber, Typography, Steps,
+  App as AntApp, Row, Col, Segmented, InputNumber, Steps,
 } from 'antd';
 import {
-  readConfig, writeConfig, clearConfig, isConfigured, ping, tableCounts,
+  readConfig, writeConfig, clearConfig, ping, tableCounts, DEFAULT_BASE,
 } from '../../core/db/client.js';
 import {
   writeLake, truncateLake, writeFacts, writeFeatures, writeLeads, writeModels, truncateFacts,
@@ -21,14 +21,11 @@ import { runScoring } from '../lake/pipeline.js';
 import { PageHeader } from '../../components/Common.jsx';
 import { ActionIcon } from '../../icons.jsx';
 
-const SCHEMA_HINT = 'supabase/schema.sql';
-
 export default function Lake() {
   const { message, modal } = AntApp.useApp();
 
   const [conf, setConf] = useState(() => readConfig());
-  const [url, setUrl] = useState(conf.url);
-  const [key, setKey] = useState(conf.anonKey);
+  const [base, setBase] = useState(conf.base);
   const [status, setStatus] = useState(null); // {ok, ms, needsSchema, message}
   const [busy, setBusy] = useState(null);
   const [counts, setCounts] = useState(null);
@@ -38,10 +35,9 @@ export default function Lake() {
   const [customers, setCustomers] = useState(LAKE_PRESETS.medium.customers);
   const [months, setMonths] = useState(LAKE_PRESETS.medium.months);
 
-  const configured = isConfigured();
+  const online = !!status?.ok;
 
   const refreshStats = useCallback(async () => {
-    if (!isConfigured()) return;
     try {
       setCounts(await tableCounts());
     } catch {
@@ -50,46 +46,34 @@ export default function Lake() {
     }
   }, []);
 
-  useEffect(() => { if (configured) refreshStats(); }, [configured, refreshStats]);
-
   /* ---------- 连接 ---------- */
-  const saveAndTest = async () => {
-    if (!url.trim() || !key.trim()) { message.error('请填写 Project URL 与 API key'); return; }
-    if (/^sb_secret_|service_role/.test(key) || key.startsWith('postgres')) {
-      message.error('这看起来是 service_role 密钥或数据库连接串——前端只能用 publishable / anon key');
-      return;
-    }
+  const test = useCallback(async () => {
     setBusy('test');
-    writeConfig({ url, anonKey: key });
-    setConf(readConfig());
     const r = await ping();
     setStatus(r);
     setBusy(null);
-    if (r.ok) { message.success(`连接成功（${r.ms}ms）`); refreshStats(); }
+    if (r.ok) refreshStats(); else setCounts(null);
+    return r;
+  }, [refreshStats]);
+
+  // 地址有默认值，进页面就该知道服务在不在，不用等人点一下
+  useEffect(() => { test(); }, [test]);
+
+  const saveAndTest = async () => {
+    if (!base.trim()) { message.error('请填写 API 地址'); return; }
+    writeConfig({ base });
+    setConf(readConfig());
+    const r = await test();
+    if (r.ok) message.success(`连接成功（${r.ms}ms）`);
     else message.warning(r.message);
   };
 
-  const test = async () => {
-    setBusy('test');
-    const r = await ping();
-    setStatus(r);
-    setBusy(null);
-    if (r.ok) refreshStats();
-  };
-
-  const disconnect = () => {
-    modal.confirm({
-      title: '断开连接',
-      content: '清除本机保存的连接配置，数据库内容不受影响。',
-      okText: '断开',
-      cancelText: '取消',
-      onOk: () => {
-        clearConfig();
-        setConf(readConfig());
-        setUrl(''); setKey(''); setStatus(null); setCounts(null);
-        message.success('已断开');
-      },
-    });
+  const resetBase = () => {
+    clearConfig();
+    const c = readConfig();
+    setConf(c);
+    setBase(c.base);
+    message.info(`已恢复默认地址 ${c.base}`);
   };
 
   /* ---------- 造数 ---------- */
@@ -205,9 +189,9 @@ export default function Lake() {
         icon="models"
         title="造数与库表"
         desc="模拟行内数仓落表：确定性生成，固定种子，相同参数结果一致"
-        tags={configured
+        tags={online
           ? <Tag color="green">已连库</Tag>
-          : <Tag>未连库</Tag>}
+          : <Tag color={status ? 'red' : 'default'}>{status ? '未就绪' : '检测中'}</Tag>}
       />
 
       <Row gutter={[14, 14]}>
@@ -215,34 +199,29 @@ export default function Lake() {
           <Card size="small" title="连接配置">
             <Space direction="vertical" style={{ width: '100%' }} size={10}>
               <Input
-                addonBefore="Project URL"
-                placeholder="https://xxxxxxxx.supabase.co"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-              <Input.Password
-                addonBefore="API key"
-                placeholder="sb_publishable_… 或 eyJhbGciOi…"
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
+                addonBefore="API 地址"
+                placeholder={DEFAULT_BASE}
+                value={base}
+                onChange={(e) => setBase(e.target.value)}
               />
               <Space wrap>
                 <Button type="primary" loading={busy === 'test'} onClick={saveAndTest}>
                   保存并测试
                 </Button>
-                <Button disabled={!configured} loading={busy === 'test'} onClick={test}>
-                  重新测试
-                </Button>
-                <Button danger disabled={!configured} onClick={disconnect}>断开</Button>
+                <Button loading={busy === 'test'} onClick={test}>重新测试</Button>
+                <Button disabled={conf.isDefault} onClick={resetBase}>恢复默认</Button>
               </Space>
 
-              {conf.fromEnv && <Tag color="blue">当前使用 .env.local 中的配置</Tag>}
+              {conf.fromEnv && <Tag color="blue">当前使用构建期的 VITE_API_BASE</Tag>}
+              {conf.isDefault && <Tag>默认地址，未做过任何配置</Tag>}
 
               {status && (
                 <Alert
                   type={status.ok ? 'success' : status.needsSchema ? 'warning' : 'error'}
                   showIcon
-                  message={status.ok ? `连接正常（${status.ms}ms）` : status.needsSchema ? '还没有建表' : '连接失败'}
+                  message={status.ok
+                    ? `连接正常（${status.ms}ms）`
+                    : status.needsSchema ? '还没有建表' : '连接失败'}
                   description={status.ok
                     ? undefined
                     : (
@@ -251,8 +230,7 @@ export default function Lake() {
                         {status.needsSchema && (
                           <>
                             <br />
-                            在 Supabase 控制台 → SQL Editor 里粘贴执行仓库中的
-                            <Typography.Text code>{SCHEMA_HINT}</Typography.Text>，然后回来重新测试。
+                            建表脚本挂在容器的 initdb 目录里，只在数据卷为空时执行一次。
                           </>
                         )}
                       </span>
@@ -263,10 +241,15 @@ export default function Lake() {
 
             <Alert
               style={{ marginTop: 12 }}
-              type="warning"
+              type="info"
               showIcon
-              message="密钥随前端分发"
-              description="publishable / anon key 为公开密钥，可打包至前端；service_role key 与数据库连接串不得写入前端。本项目 RLS 策略对演示完全开放，请仅连接测试项目。"
+              message="凭据不进前端"
+              description={(
+                <span>
+                  这一页写的是本机 Postgres 镜像库，读写都经 API 服务转发。数据库口令与连接串
+                  只存在于服务端进程里，浏览器拿不到，屏幕上也就没有可外泄的东西。
+                </span>
+              )}
             />
           </Card>
         </Col>
@@ -299,14 +282,14 @@ export default function Lake() {
               <Space wrap>
                 <Button
                   type="primary"
-                  disabled={!configured}
+                  disabled={!online}
                   loading={busy === 'generate'}
                   icon={<ActionIcon name="run" />}
                   onClick={generate}
                 >
                   生成并写入数据湖
                 </Button>
-                <Button danger disabled={!configured} loading={busy === 'clear'} onClick={clearLake}>
+                <Button danger disabled={!online} loading={busy === 'clear'} onClick={clearLake}>
                   清空数据湖
                 </Button>
               </Space>
@@ -329,7 +312,7 @@ export default function Lake() {
         </Col>
       </Row>
 
-      {configured && (
+      {online && (
         <Card
           size="small"
           title="库表行数"
@@ -368,11 +351,11 @@ export default function Lake() {
         <Steps
           direction="vertical"
           size="small"
-          current={configured ? (status?.ok ? (counts?.lake_customers ? 3 : 2) : 1) : 0}
+          current={online ? (counts?.lake_customers ? 3 : 2) : (status?.needsSchema ? 1 : 0)}
           items={[
-            { title: '建 Supabase 项目', description: '在 supabase.com 创建项目，免费额度即可满足' },
-            { title: '执行建表脚本', description: <span>SQL Editor 里粘贴执行仓库根目录的 <code className="mono">supabase/schema.sql</code></span> },
-            { title: '填连接配置', description: 'Project Settings → API 里复制 Project URL 与 publishable / anon key，填到上面' },
+            { title: '起本地基建', description: <span>仓库根目录跑 <code className="mono">docker compose up -d</code>，拉起 Postgres 与 Neo4j 两个容器</span> },
+            { title: '起 API 服务', description: <span><code className="mono">npm run server</code>（或 <code className="mono">npm run dev:all</code> 前后端一起）。建表脚本由容器首次启动时自动执行，不用手工贴 SQL</span> },
+            { title: '确认连接', description: '上面的「重新测试」显示连接正常即可；换机器或改了端口才需要动 API 地址' },
             { title: '生成数据湖', description: '点「生成并写入数据湖」，再到工小策的「设置 → 数据接入」把数据源切到本平台' },
           ]}
         />

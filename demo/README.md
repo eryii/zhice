@@ -73,9 +73,10 @@ node demo/build.mjs --burn         # 把 captions.srt 再烧一遍（片内已�
 缩放期间元素的屏幕位置和 `boundingBox()` 对不上，所以 `director` 在下一次点击 / 滚动 /
 圈选之前一定会先复原。
 
-**演示站点单独构建，不复用 `dist/`。** `dist/` 是带着 `.env.local` 编出来的，
-工小数的「造数与库表」页会把 Supabase Project URL 明晃晃印在屏幕上，那一帧会跟着视频发出去。
-`record.mjs` 因此单独构建到 `demo/out/site` 并把连接信息置空，构建完还会扫一遍产物做二次确认。
+**演示站点单独构建，不复用 `dist/`。** 数据库凭据已经不进前端了，但 `dist/` 是带着
+`.env.local` 编出来的，谁要是把 `VITE_API_BASE` 指到某台内网机器，那个主机名会印在
+工小数的「造数与库表」页上跟着视频发出去。`record.mjs` 因此单独构建到 `demo/out/site`
+并把它置空（回落到本机默认地址），构建完还会扫一遍产物做二次确认。
 真要录连库状态：`DEMO_ENV=1`。
 
 **录之前会把模型端口切成 mock。** 系统默认 `ports.model = 'real'`，

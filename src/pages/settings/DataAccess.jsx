@@ -7,19 +7,18 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Card, Segmented, Input, Button, Space, Tag, Alert, Descriptions,
-  App as AntApp, Row, Col, Typography,
+  App as AntApp, Row, Col,
 } from 'antd';
 import { ExportOutlined } from '@ant-design/icons';
 import { useStore, store, restoreLocalLake } from '../../core/store.js';
 import {
-  readConfig, writeConfig, clearConfig, isConfigured, ping,
+  readConfig, writeConfig, clearConfig, ping, DEFAULT_BASE,
 } from '../../core/db/client.js';
 import {
   DATASOURCE, hydrate, seedAppConfig, truncateApp, signalBacklog, isRemote,
 } from '../../core/db/repo.js';
 import { startSync, stopSync, flushNow, markAllShipped } from '../../core/db/sync.js';
 
-const SCHEMA_HINT = 'supabase/schema.sql';
 /** 工小数与本系统同仓库构建，产物平级放，所以是相对路径 */
 const SHU_URL = './platform.html';
 
@@ -28,66 +27,47 @@ export default function DataAccess() {
   const { message, modal } = AntApp.useApp();
 
   const [conf, setConf] = useState(() => readConfig());
-  const [url, setUrl] = useState(conf.url);
-  const [key, setKey] = useState(conf.anonKey);
+  const [base, setBase] = useState(conf.base);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(null);
   const [backlog, setBacklog] = useState(null);
   const [progress, setProgress] = useState(null);
 
   const source = state.settings.datasource;
-  const configured = isConfigured();
+  const online = !!status?.ok;
 
   const refreshStats = useCallback(async () => {
-    if (!isConfigured()) return;
     try { setBacklog(await signalBacklog()); } catch { setBacklog(null); }
   }, []);
 
-  useEffect(() => {
-    if (source === DATASOURCE.SUPABASE && configured) refreshStats();
-  }, [source, configured, refreshStats]);
-
   /* ---------- 连接 ---------- */
-  const saveAndTest = async () => {
-    if (!url.trim() || !key.trim()) { message.error('请填写 Project URL 与 API key'); return; }
-    if (/^sb_secret_|service_role/.test(key) || key.startsWith('postgres')) {
-      message.error('这看起来是 service_role 密钥或数据库连接串——前端只能用 publishable / anon key');
-      return;
-    }
+  const test = useCallback(async () => {
     setBusy('test');
-    writeConfig({ url, anonKey: key });
-    setConf(readConfig());
     const r = await ping();
     setStatus(r);
     setBusy(null);
-    if (r.ok) { message.success(`连接成功（${r.ms}ms）`); refreshStats(); }
+    if (r.ok) refreshStats(); else setBacklog(null);
+    return r;
+  }, [refreshStats]);
+
+  // 地址有默认值，进页面就该知道服务在不在，不用等人点一下
+  useEffect(() => { test(); }, [test]);
+
+  const saveAndTest = async () => {
+    if (!base.trim()) { message.error('请填写 API 地址'); return; }
+    writeConfig({ base });
+    setConf(readConfig());
+    const r = await test();
+    if (r.ok) message.success(`连接成功（${r.ms}ms）`);
     else message.warning(r.message);
   };
 
-  const test = async () => {
-    setBusy('test');
-    const r = await ping();
-    setStatus(r);
-    setBusy(null);
-    if (r.ok) refreshStats();
-  };
-
-  const disconnect = () => {
-    modal.confirm({
-      title: '断开连接',
-      content: '清除本机保存的连接配置并切回本地模式，工小数那边的数据不受影响。',
-      okText: '断开',
-      cancelText: '取消',
-      onOk: () => {
-        stopSync();
-        clearConfig();
-        setConf(readConfig());
-        setUrl(''); setKey(''); setStatus(null); setBacklog(null);
-        store.setSetting('datasource', DATASOURCE.LOCAL);
-        restoreLocalLake();
-        message.success('已断开，切回本地模式');
-      },
-    });
+  const resetBase = () => {
+    clearConfig();
+    const c = readConfig();
+    setConf(c);
+    setBase(c.base);
+    message.info(`已恢复默认地址 ${c.base}`);
   };
 
   /* ---------- 数据源切换 ---------- */
@@ -101,9 +81,7 @@ export default function DataAccess() {
       else message.info('已切回本地模式，数据读写限于本机');
       return;
     }
-    if (!isConfigured()) { message.error('请先填写并测试连接'); return; }
-    const r = await ping();
-    setStatus(r);
+    const r = await test();
     if (!r.ok) { message.error(r.message); return; }
 
     setBusy('hydrate');
@@ -194,10 +172,14 @@ export default function DataAccess() {
             disabled={!!busy}
             options={[
               { label: '本地（localStorage）', value: DATASOURCE.LOCAL },
-              { label: '工小数（Supabase）', value: DATASOURCE.SUPABASE, disabled: !configured },
+              { label: '工小数（本地镜像库）', value: DATASOURCE.SERVER },
             ]}
           />
-          {source === DATASOURCE.SUPABASE && isRemote() && <Tag color="green">已接入 · 读写走数据库</Tag>}
+          {source === DATASOURCE.SERVER && isRemote() && (
+            online
+              ? <Tag color="green">已接入 · 读写走数据库</Tag>
+              : <Tag color="red">服务未就绪</Tag>
+          )}
           {source === DATASOURCE.LOCAL && <Tag>离线可用</Tag>}
           {busy === 'hydrate' && <Tag color="processing">{progress?.label || '拉取中'}…</Tag>}
           {busy === 'seed' && <Tag color="processing">{progress?.label || '推送中'}…</Tag>}
@@ -205,12 +187,13 @@ export default function DataAccess() {
         <div className="muted" style={{ fontSize: 12.5, marginTop: 10, lineHeight: 1.7 }}>
           本地模式不产生网络请求，客户与线索取自内置种子；
           接入工小数后客户与线索取自它的湖表，工单、台账与审计写回 <code className="mono">app_*</code>（约 1 秒防抖批量提交）。
+          读写都经本机 API 服务转到 Postgres 镜像库，浏览器侧不持有任何数据库凭据。
         </div>
 
         <Space wrap style={{ marginTop: 12 }}>
-          <Button disabled={!isRemote()} loading={busy === 'hydrate'} onClick={pull}>重新拉取</Button>
-          <Button disabled={!configured} loading={busy === 'seed'} onClick={pushConfig}>推送平台配置</Button>
-          <Button danger disabled={!configured} loading={busy === 'clear'} onClick={clearApp}>
+          <Button disabled={!isRemote() || !online} loading={busy === 'hydrate'} onClick={pull}>重新拉取</Button>
+          <Button disabled={!online} loading={busy === 'seed'} onClick={pushConfig}>推送平台配置</Button>
+          <Button danger disabled={!online} loading={busy === 'clear'} onClick={clearApp}>
             清空平台业务数据
           </Button>
         </Space>
@@ -225,38 +208,34 @@ export default function DataAccess() {
           <Card size="small" title="连接配置">
             <Space direction="vertical" style={{ width: '100%' }} size={10}>
               <Input
-                addonBefore="Project URL"
-                placeholder="https://xxxxxxxx.supabase.co"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-              <Input.Password
-                addonBefore="API key"
-                placeholder="sb_publishable_… 或 eyJhbGciOi…"
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
+                addonBefore="API 地址"
+                placeholder={DEFAULT_BASE}
+                value={base}
+                onChange={(e) => setBase(e.target.value)}
               />
               <Space wrap>
                 <Button type="primary" loading={busy === 'test'} onClick={saveAndTest}>保存并测试</Button>
-                <Button disabled={!configured} loading={busy === 'test'} onClick={test}>重新测试</Button>
-                <Button danger disabled={!configured} onClick={disconnect}>断开</Button>
+                <Button loading={busy === 'test'} onClick={test}>重新测试</Button>
+                <Button disabled={conf.isDefault} onClick={resetBase}>恢复默认</Button>
               </Space>
 
-              {conf.fromEnv && <Tag color="blue">当前使用 .env.local 中的配置</Tag>}
+              {conf.fromEnv && <Tag color="blue">当前使用构建期的 VITE_API_BASE</Tag>}
+              {conf.isDefault && <Tag>默认地址，未做过任何配置</Tag>}
 
               {status && (
                 <Alert
                   type={status.ok ? 'success' : status.needsSchema ? 'warning' : 'error'}
                   showIcon
-                  message={status.ok ? `连接正常（${status.ms}ms）` : status.needsSchema ? '还没有建表' : '连接失败'}
+                  message={status.ok
+                    ? `连接正常（${status.ms}ms）`
+                    : status.needsSchema ? '还没有建表' : '连接失败'}
                   description={status.ok ? undefined : (
                     <span>
                       {status.message}
                       {status.needsSchema && (
                         <>
                           <br />
-                          建表与造数都在工小数那边做：先执行
-                          <Typography.Text code>{SCHEMA_HINT}</Typography.Text>，再到工小数「造数与库表」生成数据。
+                          建表由容器首次启动时自动执行；造数在工小数「造数与库表」那一页。
                         </>
                       )}
                     </span>
@@ -267,16 +246,21 @@ export default function DataAccess() {
 
             <Alert
               style={{ marginTop: 12 }}
-              type="warning"
+              type="info"
               showIcon
-              message="密钥随前端分发"
-              description="publishable / anon key 为公开密钥，可打包至前端；service_role key 与数据库连接串不得写入前端。本项目 RLS 策略对演示完全开放，请仅连接测试项目。"
+              message="凭据不进前端"
+              description={(
+                <span>
+                  数据库口令与连接串只存在于 API 服务进程的环境变量里；浏览器只认这个地址，
+                  拿不到也不需要任何密钥。服务默认只监听 <code className="mono">127.0.0.1</code>。
+                </span>
+              )}
             />
           </Card>
         </Col>
 
         <Col xs={24} lg={10}>
-          <Card size="small" title="可领取的线索" extra={<Button size="small" disabled={!configured} onClick={refreshStats}>刷新</Button>}>
+          <Card size="small" title="可领取的线索" extra={<Button size="small" disabled={!online} onClick={refreshStats}>刷新</Button>}>
             {backlog && Object.keys(backlog).length ? (
               <>
                 <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>
@@ -294,9 +278,9 @@ export default function DataAccess() {
               </>
             ) : (
               <div className="muted" style={{ fontSize: 12.5, padding: '12px 0', lineHeight: 1.8 }}>
-                {configured
+                {online
                   ? '暂无未消费线索——到工小数重新执行造数作业即可补充。领不到线索时，感知环节会回落到内置剧本，演示照常跑。'
-                  : '未连接。'}
+                  : '服务未就绪。'}
               </div>
             )}
           </Card>

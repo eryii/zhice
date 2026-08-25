@@ -9,7 +9,6 @@ import {
 } from 'antd';
 import { LAKE_SCHEMAS, generateRows } from '../lake/llmgen.js';
 import { appendLakeRows, fetchCustomerIds } from '../../core/db/repo.js';
-import { isConfigured } from '../../core/db/client.js';
 import { isLLMReady, getLLMConfig } from '../../core/llm.js';
 import { PageHeader } from '../../components/Common.jsx';
 import { ModelConfig } from '../../components/ModelConfig.jsx';
@@ -37,7 +36,6 @@ export default function LLMGen() {
   const [writing, setWriting] = useState(false);
 
   const ready = isLLMReady();
-  const remote = isConfigured();
   const schema = LAKE_SCHEMAS[table];
 
   const gen = async () => {
@@ -46,7 +44,8 @@ export default function LLMGen() {
     try {
       const ctx = {};
       if (table === 'lake_signals') {
-        const ids = remote ? await fetchCustomerIds() : [];
+        // 读不到库（服务没起）与库里没客户，对这一步来说都是"没有可引用的外键"
+        const ids = await fetchCustomerIds();
         if (!ids.length) throw new Error('湖里还没有客户，请先造客户主数据');
         ctx.knownCustomers = new Set(ids);
       }
@@ -146,13 +145,12 @@ export default function LLMGen() {
           <Space style={{ marginTop: 12 }}>
             <Button
               type="primary" size="small" loading={writing}
-              disabled={!remote || !result.rows.length}
+              disabled={!result.rows.length}
               onClick={write}
             >
               写入 {table}（{result.rows.length} 行）
             </Button>
             <Button size="small" onClick={() => setResult(null)}>丢弃</Button>
-            {!remote && <span className="muted" style={{ fontSize: 11.5 }}>未连库，先到「造数与库表」填连接配置</span>}
           </Space>
         </div>
       )}

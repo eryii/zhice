@@ -10,7 +10,6 @@ import {
 } from 'antd';
 import { motion } from 'motion/react';
 import { fetchFeatures, fetchModels, fetchLeads, fetchLakeCustomers } from '../../core/db/repo.js';
-import { isConfigured } from '../../core/db/client.js';
 import { FEATURE_CATALOG } from '../../core/lake/features.js';
 import { MODEL_KIND_LABEL } from '../../core/lake/modelConfig.js';
 import { PageHeader, EmptyState, LevelTag } from '../../components/Common.jsx';
@@ -32,10 +31,10 @@ export default function Models({ embedded = false }) {
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState(null);
 
-  const remote = isConfigured();
+  // 地址总是有的，连不连得上只有真读一次才知道；读失败就落到下面的空态
+  const [offline, setOffline] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isConfigured()) return;
     setLoading(true);
     try {
       const [m, l, f, c] = await Promise.all([
@@ -45,7 +44,9 @@ export default function Models({ embedded = false }) {
       setLeads(l);
       setFeatures(f);
       setCustName(Object.fromEntries(c.map((x) => [x.id, x.name])));
+      setOffline(false);
     } catch (e) {
+      setOffline(true);
       message.error(`读取失败：${e.message}`);
     } finally {
       setLoading(false);
@@ -54,17 +55,15 @@ export default function Models({ embedded = false }) {
 
   useEffect(() => { load(); }, [load]);
 
-  if (!remote) {
+  if (offline) {
     return (
-      <>
-        <Card size="small">
-          <EmptyState
-            text="尚未连库"
-            hint="特征与模型层要读 lake_features / lake_models / lake_signals，请先连接数据库并生成数据。"
-            action={<Button type="primary" onClick={() => nav('/lake')}>去造数与库表</Button>}
-          />
-        </Card>
-      </>
+      <Card size="small">
+        <EmptyState
+          text="读不到库"
+          hint="特征与模型层要读 lake_features / lake_models / lake_signals。先确认本机 API 服务起着，再到「造数与库表」生成数据。"
+          action={<Button type="primary" onClick={() => nav('/lake')}>去造数与库表</Button>}
+        />
+      </Card>
     );
   }
 

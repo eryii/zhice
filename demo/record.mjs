@@ -81,10 +81,10 @@ const probeDuration = (file) => new Promise((res) => {
 });
 
 /* ---------- 1. 演示专用构建 ----------
- * 不复用 dist/，单独构建到 demo/out/site，并且把 Supabase 连接信息清空。
- * 原因：dist/ 是拿 .env.local 编的，工小数的「造数与库表」页会把 Project URL
- * 明晃晃印在屏幕上——那一帧会跟着视频发出去。演示本来就跑本地模式，不需要它。
- * 真要录连库状态：DEMO_ENV=1。
+ * 不复用 dist/，单独构建到 demo/out/site，并且把 API 地址置空（回落到本机默认）。
+ * 数据库凭据早就不进前端了，这里防的是另一件事：谁的 .env.local 把 VITE_API_BASE
+ * 指到了某台内网机器上，那个主机名会印在「造数与库表」页上跟着视频发出去。
+ * 演示本来就跑本地模式，不需要它。真要录连库状态：DEMO_ENV=1。
  * （Vite 的 loadEnv 里 process.env 在 .env 文件之后覆盖，所以传空串是有效的。）
  */
 async function ensureBuild() {
@@ -95,17 +95,12 @@ async function ensureBuild() {
     log('· demo/out/site 已存在，跳过构建（DEMO_REBUILD=1 强制重建）');
     return;
   }
-  log(`· 构建演示站点 → demo/out/site${keepEnv ? '（保留 .env.local 的连接信息）' : '（不带连接信息）'} …`);
+  log(`· 构建演示站点 → demo/out/site${keepEnv ? '（保留 .env.local 的地址）' : '（用默认本机地址）'} …`);
   await new Promise((res, rej) => {
     const p = spawn('npx', ['vite', 'build', '--outDir', 'demo/out/site', '--emptyOutDir'], {
       cwd: ROOT,
       stdio: 'inherit',
-      env: keepEnv ? process.env : {
-        ...process.env,
-        VITE_SUPABASE_URL: '',
-        VITE_SUPABASE_PUBLISHABLE_KEY: '',
-        VITE_SUPABASE_ANON_KEY: '',
-      },
+      env: keepEnv ? process.env : { ...process.env, VITE_API_BASE: '' },
     });
     p.on('exit', (c) => (c === 0 ? res() : rej(new Error(`vite build 退出码 ${c}`))));
   });
@@ -113,7 +108,7 @@ async function ensureBuild() {
   if (!keepEnv) await assertNoSecrets();
 }
 
-/* 构建完抽查一遍：真实的项目地址 / 密钥不该出现在要拿去录像的产物里 */
+/* 构建完抽查一遍：.env.local 里的任何值都不该出现在要拿去录像的产物里 */
 async function assertNoSecrets() {
   const envFile = path.join(ROOT, '.env.local');
   if (!existsSync(envFile)) return;

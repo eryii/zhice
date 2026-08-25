@@ -133,7 +133,7 @@ export default function Info() {
             可在设置中逐个切换 mock 与真实实现。
           </Descriptions.Item>
           <Descriptions.Item label="core/db/">
-            第四个出口：数据源。Supabase 为记录系统，内存 store 为工作集，
+            第四个出口：数据源。本地 Postgres 镜像库为记录系统，内存 store 为工作集，
             写操作先落内存再按脏行 diff 批量提交。
           </Descriptions.Item>
           <Descriptions.Item label="core/lake/">

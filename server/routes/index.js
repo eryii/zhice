@@ -5,8 +5,11 @@
  *   GET  /api/events      SSE，把引擎在总线上广播的事件原样转出去
  *   POST /api/runs/:code  触发一次场景执行（与调度器同一个入口）
  *
+ * 数据面（读表、批量写、领信号、清表）在 data.js 里，浏览器的仓储层打那一组。
+ *
  * 没有鉴权：按需求保留顶栏角色切换，不做登录。请求头里带 x-user 只用于
  * 审计流水记名，不作任何权限判断——真要上生产，这里是第一个要补的地方。
+ * 服务只监听 127.0.0.1，数据库口令与连接串都留在服务端进程里，不进前端。
  */
 import { run, confirmPending, relatedScan } from '../../src/core/engine.js';
 import { getState } from '../../src/core/store.js';
@@ -15,8 +18,11 @@ import * as pgdb from '../db/pg.js';
 import * as graph from '../db/graph.js';
 import { listJobs } from '../scheduler.js';
 import { neighborhood, guaranteeCircle, stats as graphStats } from '../graph-sync.js';
+import { registerDataRoutes } from './data.js';
 
 export async function registerRoutes(app) {
+  registerDataRoutes(app);
+
   /* ---------- 健康检查 ---------- */
   app.get('/api/health', async () => {
     const [pgMs, neoMs] = await Promise.all([

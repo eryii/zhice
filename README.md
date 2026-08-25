@@ -2,9 +2,10 @@
 
 > 让沉睡在数据里的每一个信号，变成一次有人负责、可被追溯、能被评价的客户行动。
 
-银行科技部门培训结课作业。**React 18 + Ant Design 5 + Vite**，可选接 **Supabase**。
+银行科技部门培训结课作业。**React 18 + Ant Design 5 + Vite**，
+后端是 **Fastify + 本地 Postgres / Neo4j 镜像库**（`docker compose up -d` 一把起）。
 本地模式下数据全在浏览器 localStorage，断网可完整演示；
-接上数据库后客户与信号来自 **工小数**，工单 / 台账 / 审计写回库。
+接上镜像库后客户与信号来自 **工小数**，工单 / 台账 / 审计写回库。
 
 ## 两个平台，一个仓库
 
@@ -16,7 +17,7 @@
 | `index.html` | **工小策** | 六智能体、工单、合规、调度、留痕 | 暗工行红 |
 | `platform.html` | **工小数** · 行内数据湖与用数平台 | 造数、原始事实、特征、模型、对外供数 | 钢蓝 |
 
-两者共用同一个 Supabase 库，但边界是硬的：
+两者共用同一个 Postgres 库，但边界是硬的：
 
 - `lake_*` 归工小数。工小策**只读**，唯一的写是把领走的线索标记 `consumed = true`
 - `app_*` 归工小策。工小数不访问
@@ -28,8 +29,15 @@
 
 ```bash
 npm install
-npm run dev      # 工小策 http://localhost:5173
-                 # 工小数   http://localhost:5173/platform.html
+docker compose up -d   # Postgres + Neo4j，首次启动自动建表
+
+npm run dev:all  # 前端 + API 服务一起起（推荐）
+                 # 工小策 http://localhost:5173
+                 # 工小数 http://localhost:5173/platform.html
+                 # API    http://127.0.0.1:8787
+
+npm run dev      # 只起前端。API 不在时自动跑本地模式，断网演示走这条
+npm run server   # 只起 API 服务（含常驻调度）
 npm run build    # 两个入口一起打进 dist/，可直接拷到任意静态目录
 npm run preview  # 预览构建产物
 ```
@@ -43,7 +51,7 @@ PRD 2.0 写的是「原生 JS，**无框架、无构建**，浏览器打开即�
 | --- | --- |
 | 为什么改 | 原生版全站 `main.innerHTML =` 全量重绘，导致滚动位置丢失、输入框失焦、无法做局部过渡；界面停留在「卡片 + 表格」的看板观感，缺少中后台系统该有的外壳（面包屑、全局搜索、通知、设置） |
 | 代价 | 不能再双击 `index.html` 直接打开，演示前需 `npm run build` 或 `npm run dev` |
-| 未受影响 | 无后端（Supabase 是可选的、浏览器直连）、断网可演示、一键重置——PRD 的其余交付形态约束全部保留 |
+| 未受影响 | 断网可演示（API 连不上自动回落本地模式）、一键重置——PRD 的其余交付形态约束全部保留 |
 
 v3.0 原生版完整保留在 `legacy/`，随时可对照。
 
@@ -125,19 +133,18 @@ reason code 由 `|WOE × 权重|` 排序直接得出。大模型的位置在其�
 
 ### 接入步骤
 
-1. 在 [supabase.com](https://supabase.com) 创建项目（免费额度即可满足）
-2. SQL Editor 中依次执行：
-   - [`supabase/schema.sql`](supabase/schema.sql) —— 基础表、RLS 策略与授权
-   - [`supabase/schema-v2-features.sql`](supabase/schema-v2-features.sql) —— 原始事实层、特征层、模型登记表
-   - 若出现 `42501 permission denied`，执行 [`supabase/fix-grants.sql`](supabase/fix-grants.sql)
-3. Project Settings → API 复制 Project URL 与 publishable / anon key
-   （或复制 `.env.example` 为 `.env.local`，两个平台都能读到）
-4. 打开**工小数**（`platform.html`）→ 造数与库表 → 填连接配置 → 「生成并写入数据湖」
-5. 回到**工小策** → 设置 → 数据接入 → 数据源切到「工小数（Supabase）」；
+1. `docker compose up -d` —— 拉起 Postgres 与 Neo4j。
+   [`db/schema.sql`](db/schema.sql) 与
+   [`db/schema-v2-features.sql`](db/schema-v2-features.sql)
+   挂在容器的 initdb 目录里，数据卷为空时自动执行，不用手工贴 SQL
+2. `npm run dev:all` —— 前端与 API 服务一起起。
+   前端默认打 `http://127.0.0.1:8787`，本机开发不用配任何环境变量
+3. 打开**工小数**（`platform.html`）→ 造数与库表 → 「生成并写入数据湖」
+4. 回到**工小策** → 设置 → 数据接入 → 数据源切到「工小数（本地镜像库）」；
    若是一个全新的空库，再点一次「推送平台配置」，把场景注册表与 Skill 写进 `app_*`
 
-> RLS 策略与表级 GRANT 是两层独立机制，二者缺一都会导致请求被拒。
-> `schema.sql` 已同时包含。
+> 表建歪了（比如数据卷是在挂载建表脚本之前创建的）：
+> `docker compose down -v && docker compose up -d` 重来一次。
 
 ### 造数控制台（工小数 → 造数与库表）
 
@@ -151,14 +158,23 @@ reason code 由 `|WOE × 权重|` 排序直接得出。大模型的位置在其�
 
 ### 同步策略
 
-不把页面改成异步。Supabase 是记录系统，内存 store 是工作集：
+不把页面改成异步。Postgres 是记录系统，内存 store 是工作集：
 
 - 切到工小数 → 一次性全量水合进内存，页面照旧同步读，**既有代码零改动**
 - 写操作先落内存（界面立刻响应），再按脏行 diff 防抖 ~1 秒批量 upsert
-- 推送失败只提示不回滚——演示中途断网也能继续跑完
+- 推送失败只提示不回滚——演示中途 API 挂了也能继续跑完
 
-> ⚠️ `schema.sql` 里的 RLS 策略对 anon 角色**完全开放**，因为这是无登录的演示程序。
-> 只连测试项目，不要放真实客户数据。
+### 凭据不进前端
+
+浏览器不连数据库。`src/core/db/repo.js` 只发 HTTP，SQL 全在
+`server/routes/data.js`，由服务端用属主角色连库：
+
+- 数据库口令与连接串只存在于服务端进程的环境变量里，构建产物里一个密钥都没有
+- 表名是请求参数，一律经 `server/db/tables.js` 的白名单，不接受任意标识符
+- 领信号是一条带 `for update skip locked` 的原子语句，两个并发执行不会领到同一条
+- Postgres、Neo4j、API 服务默认都只监听 `127.0.0.1`
+
+> 没有鉴权：顶栏的角色切换是演示用的，不做登录。要上生产，这是第一个要补的地方。
 
 ## 角色与流程闭环（不是一个界面给所有人看）
 
@@ -191,19 +207,29 @@ reason code 由 `|WOE × 权重|` 排序直接得出。大模型的位置在其�
 
 ```
 docs/PRD.md              PRD v3.1
-supabase/schema.sql              基础建表脚本
-supabase/schema-v2-features.sql  原始事实层 / 特征层 / 模型登记表
-supabase/fix-grants.sql          表级授权补丁
-.env.example             数据库连接配置模板（两个平台共用）
+docker-compose.yml       本地基建：Postgres + Neo4j
+db/schema.sql                 基础建表脚本（容器首次启动时自动执行）
+db/schema-v2-features.sql     原始事实层 / 特征层 / 模型登记表
+.env.example             环境变量模板（都有默认值，不配也能跑）
 index.html               工小策入口
 platform.html            工小数入口
 legacy/                  v3 原生 JS 版本（存档对照用）
+server/                  ★ API 服务：Fastify + pg + neo4j-driver，跑与浏览器同一份引擎
+  index.js               入口：启动自检 → 载入工作集 → 同步图库 → 起常驻调度
+  config.js              环境变量（默认值对齐 docker-compose.yml）
+  routes/index.js        工作集 / SSE / 触发场景 / 图谱查询
+  routes/data.js         ★ 数据面：读表、批量写、清表、领信号
+  db/tables.js           可经 API 读写的表白名单与主键登记
+  db/write.js            批量 insert / upsert 的 SQL 拼装（服务端两条写路径共用）
+  db/pg.js  db/graph.js  Postgres 连接池 / Neo4j 驱动
+  state.js               服务端工作集：载入 + 脏行写回
+  scheduler.js           常驻 cron 调度
 src/
   core/                  ★ 数据与引擎层——不 import 任何 React，不碰 DOM
     seed.js              种子数据：角色 / 22 类场景 / Skill / 客户 / 关系图谱 / 剧本
     store.js             localStorage 状态 + useSyncExternalStore 桥接
     ports.js             ★ 三个端口：invokeModel / graphQuery / deliver
-    db/client.js         Supabase 连接与连通性检测（两个平台共用）
+    db/client.js         API 服务地址与连通性检测（两个平台共用，不含任何数据库凭据）
     db/repo.js           ★ 第四个端口：数据源（行 ↔ 领域对象映射、水合、写回、领信号）
     db/sync.js           脏行 diff + 防抖批量写回
     db/boot.js           启动时恢复数据源，失败静默回落本地

@@ -1,7 +1,7 @@
 -- ============================================================
 -- 工小策 · 增量脚本 v2：原始事实层 + 特征层 + 模型线索层
 --
--- 在 Supabase → SQL Editor 里整段粘贴执行（可重复执行）。
+-- 与 schema.sql 一样挂在容器的 initdb 目录里，按文件名序在它之后执行（可重复执行）。
 -- 不影响已有的 lake_customers / lake_relations / app_* 表。
 --
 -- 补上的是原来缺的那两层：
@@ -111,24 +111,6 @@ create table if not exists lake_models (
   status      text default 'active'
 );
 
--- ---------- 权限 ----------
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'lake_txn_daily','lake_repayment','lake_collateral','lake_filings',
-    'lake_news','lake_features','lake_models'
-  ] loop
-    execute format('grant select, insert, update, delete on public.%I to anon, authenticated', t);
-    execute format('alter table public.%I enable row level security', t);
-    execute format('drop policy if exists demo_all on public.%I', t);
-    execute format(
-      'create policy demo_all on public.%I for all to anon, authenticated using (true) with check (true)', t);
-  end loop;
-end $$;
-
-grant usage, select on all sequences in schema public to anon, authenticated;
-
 -- ---------- 行数视图：把新表也纳进去 ----------
 create or replace view v_table_counts as
   select 'lake_customers'  as table_name, count(*) as rows from lake_customers
@@ -149,5 +131,3 @@ create or replace view v_table_counts as
   union all select 'app_audit',        count(*) from app_audit
   union all select 'app_guardrail_hits', count(*) from app_guardrail_hits
   union all select 'app_evals',        count(*) from app_evals;
-
-grant select on public.v_table_counts to anon, authenticated;

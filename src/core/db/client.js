@@ -1,92 +1,91 @@
-/* 工小策 · Supabase 连接
+/* 工小策 / 工小数 · 本机 API 服务连接
  *
- * 连接配置有两个来源，优先级从高到低：
- *   1. 设置 → 数据接入（工小数则是「造数与库表」）里手填的（存 kv，方便换机器演示）
- *   2. 构建时的 .env.local
+ * 浏览器不直连数据库。所有读写都打本机的 API 服务（server/），由它用属主角色
+ * 连本地 Postgres 镜像库。这样前端一个数据库密钥都不需要——口令与连接串只存在于
+ * 服务端进程的环境变量里，也就不必再靠 RLS 去兜「浏览器拿着公开密钥直连」的底。
  *
- * 密钥兼容两代命名：
- *   · 新版 VITE_SUPABASE_PUBLISHABLE_KEY（sb_publishable_… ）
- *   · 旧版 VITE_SUPABASE_ANON_KEY（eyJhbGciOi… 的 JWT）
- * 两者都是 Supabase 设计成随前端分发的公开密钥，都映射到 anon 角色。
- * 注意：service_role key 和 postgresql:// 连接串都不能进前端。
- * 另外本项目的 RLS 策略对演示全开，所以别把真实数据放进去。
+ * 地址来源，优先级从高到低：
+ *   1. 设置页里手填的（存 kv，方便换机器演示或指到另一台机子上的服务）
+ *   2. 构建期的 VITE_API_BASE
+ *   3. 默认 http://127.0.0.1:8787，对齐 server/config.js 的默认端口，
+ *      于是 docker compose up -d && npm run dev:all 之后不用配任何东西
  */
-import { createClient } from '@supabase/supabase-js';
 import { kv, envVar } from '../env.js';
 
-const LS_KEY = 'zhice-supabase-conf';
+const LS_KEY = 'gongxiao-api-conf';
+
+export const DEFAULT_BASE = 'http://127.0.0.1:8787';
+
+/** 去掉末尾斜杠，免得拼出 //api/db/ping */
+const norm = (u) => String(u || '').trim().replace(/\/+$/, '');
 
 export function readConfig() {
-  let saved = {};
+  let saved = '';
   try {
-    saved = JSON.parse(kv.get(LS_KEY) || '{}');
+    saved = norm(JSON.parse(kv.get(LS_KEY) || '{}').base);
   } catch { /* 忽略坏掉的缓存 */ }
-  const envUrl = envVar('VITE_SUPABASE_URL') || envVar('SUPABASE_URL');
-  const envKey = envVar('VITE_SUPABASE_PUBLISHABLE_KEY')
-    || envVar('VITE_SUPABASE_ANON_KEY')
-    || envVar('SUPABASE_ANON_KEY');
+  const fromEnv = norm(envVar('VITE_API_BASE') || envVar('API_BASE'));
   return {
-    url: saved.url || envUrl,
-    anonKey: saved.anonKey || envKey,
-    fromEnv: !saved.url && !!envUrl,
+    base: saved || fromEnv || DEFAULT_BASE,
+    fromEnv: !saved && !!fromEnv,
+    isDefault: !saved && !fromEnv,
   };
 }
 
-export function writeConfig({ url, anonKey }) {
-  kv.set(LS_KEY, JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() }));
-  cached = null;
+export function writeConfig({ base }) {
+  kv.set(LS_KEY, JSON.stringify({ base: norm(base) }));
 }
 
 export function clearConfig() {
   kv.remove(LS_KEY);
-  cached = null;
 }
 
-export const isConfigured = () => {
-  const c = readConfig();
-  return !!(c.url && c.anonKey);
-};
+/** 地址总有默认值，所以这里恒为真；保留这个名字是因为调用方按它判断能不能发请求 */
+export const isConfigured = () => !!readConfig().base;
 
-let cached = null;
+/* ---------- 请求 ---------- */
 
-export function getClient() {
-  if (cached) return cached;
-  const { url, anonKey } = readConfig();
-  if (!url || !anonKey) throw new Error('未配置数据库连接（工小策：设置 → 数据接入；工小数：造数与库表）');
-  cached = createClient(url, anonKey, {
-    auth: { persistSession: false },
-    db: { schema: 'public' },
-  });
-  return cached;
+/* 服务端出错时回的是 { error } 加上非 2xx 状态码，这里统一抛成 Error，
+ * 调用方不用分两种情况处理。网络层失败（服务压根没起）单独给一句人话。 */
+async function request(path, init) {
+  const { base } = readConfig();
+  let res;
+  try {
+    res = await fetch(base + path, init);
+  } catch (e) {
+    throw new Error(`连不上本机 API 服务（${base}）：${e.message}`);
+  }
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { /* 非 JSON，按状态码处理 */ }
+  if (!res.ok) throw new Error(body?.error || text || `HTTP ${res.status}`);
+  return body;
 }
 
-/** 连通性 + 建表检查：区分「连不上」和「连上了但没建表」 */
+export const apiGet = (path) => request(path);
+
+export const apiPost = (path, payload) => request(path, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(payload ?? {}),
+});
+
+/* ---------- 连通性 ---------- */
+
+/** 区分三种状态：服务没起 / 服务起了但连不上库 / 连上了但没建表 */
 export async function ping() {
   const t0 = Date.now();
-  const sb = getClient();
-  const { error } = await sb.from('lake_customers').select('id', { count: 'exact', head: true });
-  const ms = Date.now() - t0;
-
-  if (!error) return { ok: true, ms };
-
-  // PostgREST 对「表不存在」返回 PGRST205 / 42P01
-  const missing = error.code === 'PGRST205' || error.code === '42P01'
-    || /does not exist|schema cache/i.test(error.message || '');
-  return {
-    ok: false,
-    ms,
-    needsSchema: missing,
-    message: missing
-      ? '连接成功，但还没有建表——请到 Supabase 的 SQL Editor 执行 supabase/schema.sql'
-      : (error.message || '连接失败'),
-  };
+  try {
+    const r = await apiGet('/api/db/ping');
+    return { ...r, ms: r.ms ?? Date.now() - t0 };
+  } catch (e) {
+    return {
+      ok: false,
+      ms: Date.now() - t0,
+      needsServer: true,
+      message: `${e.message}——先跑 docker compose up -d && npm run server`,
+    };
+  }
 }
 
-export async function tableCounts() {
-  const sb = getClient();
-  const { data, error } = await sb.from('v_table_counts').select('*');
-  if (error) throw error;
-  const out = {};
-  data.forEach((r) => { out[r.table_name] = Number(r.rows); });
-  return out;
-}
+export const tableCounts = () => apiGet('/api/db/counts');

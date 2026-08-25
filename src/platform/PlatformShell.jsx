@@ -4,7 +4,7 @@
  * 它负责造数、建特征、跑模型、对外供数；工小策只是它的一个消费方。
  * 外壳刻意用同一套 CSS 令牌但另一套品牌色（钢蓝），演示时两个标签页并排不会看串。
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Button, Tooltip, Tag } from 'antd';
 import {
@@ -12,7 +12,7 @@ import {
   ApiOutlined, ExportOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import { store, useSettings } from '../core/store.js';
-import { isConfigured } from '../core/db/client.js';
+import { ping } from '../core/db/client.js';
 import { ShuLogo } from './Logo.jsx';
 
 export const PLATFORM_NAV = [
@@ -36,7 +36,17 @@ export function PlatformShell() {
   const settings = useSettings();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
-  const connected = isConfigured();
+
+  /* 顶栏这个徽标是「库到底连不连得上」，不是「填没填地址」——地址一直有默认值。
+     所以真去 ping 一下，并且隔一会儿再看：服务中途起来或挂掉都要能反映出来。 */
+  const [connected, setConnected] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const check = () => ping().then((r) => { if (alive) setConnected(!!r.ok); });
+    check();
+    const t = setInterval(check, 20e3);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 
   const toggleTheme = () => {
     const next = settings.theme === 'dark' ? 'light' : 'dark';
@@ -62,8 +72,8 @@ export function PlatformShell() {
         />
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Tag color={connected ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
-            {connected ? '已连库' : '未连库'}
+          <Tag color={connected ? 'green' : connected === null ? 'default' : 'red'} style={{ marginInlineEnd: 0 }}>
+            {connected === null ? '检测中' : connected ? '已连库' : '未连库'}
           </Tag>
 
           <Tooltip title="工小策是本平台的消费方，在另一个标签页打开">

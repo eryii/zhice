@@ -12,7 +12,16 @@
  * import.meta.env 替换成对象字面量，所以下面这种取法两边都成立。
  */
 
-const VITE_ENV = (typeof import.meta !== 'undefined' && import.meta.env) || {};
+/* 这里必须逐个键写死，不能写成 `const E = import.meta.env`：
+ * Vite 对整个 `import.meta.env` 的替换是**把 .env.local 里所有 VITE_ 变量
+ * 打成一个对象字面量**，用不用得上都进产物；而 `import.meta.env.VITE_API_BASE`
+ * 这种成员表达式只会被替换成那一个值。写成后者，别人往 .env.local 里塞的东西
+ * 就不会跟着打包出去。
+ * Node 里 import.meta.env 是 undefined，取属性会抛，所以包一层 try。 */
+let VITE_ENV = {};
+try {
+  VITE_ENV = { VITE_API_BASE: import.meta.env.VITE_API_BASE };
+} catch { /* Node：下面走 process.env */ }
 
 /** 先看构建期注入的 VITE_*，再看进程环境变量 */
 export function envVar(name) {

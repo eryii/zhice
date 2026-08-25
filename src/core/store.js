@@ -20,7 +20,7 @@ let version = 0;
 const listeners = new Set();
 
 /* ---------- 默认设置（全部集中在「设置」页管理） ---------- */
-/* 默认按生产形态跑：数据源走 Supabase、模型走真实端点。
+/* 默认按生产形态跑：数据源走本地 Postgres 镜像库、模型走真实端点。
    只有数据本身是造的（工小数造的湖数据 + 少量种子），机制一律真跑。
    本地模式与 mock 端口保留为可手动切换的降级选项，不再是默认。
 
@@ -28,7 +28,7 @@ const listeners = new Set();
      graph     内存图遍历，数据来自 lake_relations；换外部图数据库才需要切 real
      delivery  浏览器端没有可调的消息网关，real 分支目前是空的 */
 export const DEFAULT_SETTINGS = {
-  datasource: 'supabase', // supabase | local —— 未配置凭据时启动自动回落 local
+  datasource: 'server', // server | local —— 本机 API 服务连不上时启动自动回落 local
   theme: 'system',
   density: 'default',
   motion: 'normal',
@@ -217,10 +217,13 @@ function load() {
       // 避免每次启动都把用户手动切回本地的选择覆盖掉。
       if (!state._prodDefaults) {
         state._prodDefaults = true;
-        if (state.settings.datasource === 'local') state.settings.datasource = 'supabase';
+        if (state.settings.datasource === 'local') state.settings.datasource = 'server';
         if (state.settings.ports.model === 'mock') state.settings.ports.model = 'real';
         delete state.settings.demoMode;
       }
+      // 迁移：数据源从「浏览器直连 Supabase」改成「本机 API 服务 + 本地镜像库」，
+      // 枚举值随之改名。不改的话 isRemote() 恒假——界面显示已接入，却一行也不写库。
+      if (state.settings.datasource === 'supabase') state.settings.datasource = 'server';
       // 迁移：早期版本的等级词表误用「蓝」，与实际的「绿」对不上，
       // 会让所有绿色信号在筛选员处被静默丢弃。这里就地纠正。
       (state.scenes || []).forEach((sc) => (sc.flow || []).forEach((n) => {

@@ -20,6 +20,8 @@ import { wirePorts } from './ports.js';
 import { syncGraph } from './graph-sync.js';
 
 const app = Fastify({
+  // 造数是按 500 行一批推过来的，最宽的批（逐日流水）一次几 MB，默认 1MB 不够
+  bodyLimit: 32 * 1024 * 1024,
   logger: {
     level: process.env.LOG_LEVEL || 'info',
     transport: process.stdout.isTTY

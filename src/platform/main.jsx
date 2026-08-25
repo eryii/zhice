@@ -1,6 +1,6 @@
 /* 工小数 · 入口
  *
- * 与工小策同仓库、同设计令牌、同一个 Supabase 库，但**是两套系统**：
+ * 与工小策同仓库、同设计令牌、同一个 Postgres 库，但**是两套系统**：
  * 这里写 lake_* 表，工小策只读 lake_* 表。
  */
 import { StrictMode, useEffect, useState } from 'react';
