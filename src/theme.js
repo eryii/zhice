@@ -1,4 +1,4 @@
-/* 智策 · antd 主题映射
+/* 工小策 · antd 主题映射
  * 把 global.css 里的设计令牌喂给 antd，保证「自有组件」和「antd 组件」同色同角同影。
  */
 import { theme as antdTheme } from 'antd';

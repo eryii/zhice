@@ -1,4 +1,4 @@
-/* 智策 · 调度中心（cron + 虚拟时钟） */
+/* 工小策 · 调度中心（cron + 虚拟时钟） */
 import { useState, useEffect } from 'react';
 import { Card, Table, Button, Space, Tag, App as AntApp } from 'antd';
 import { useStore, store } from '../core/store.js';

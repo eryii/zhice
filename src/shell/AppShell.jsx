@@ -1,4 +1,4 @@
-/* 智策 · 应用外壳
+/* 工小策 · 应用外壳
  * 固定顶栏 + 可折叠侧栏 + 独立滚动的内容区。
  * 外壳不随路由重建，所以切页时只有内容区在动——这是"系统"和"网页"的手感差别。
  */
@@ -88,7 +88,7 @@ export function AppShell() {
       on('linkage:brake', (d) => {
         const c = store.customer(d.customer);
         notification.warning({
-          message: '双擎联动 · 营销刹车',
+          message: '联动 · 营销刹车',
           description: `${c ? c.name : d.customer} 红色风险命中，已自动冻结在途营销工单 ${d.count} 条。`,
           placement: 'bottomRight',
           duration: 6,
@@ -175,8 +175,8 @@ export function AppShell() {
         />
         <Link to={role.home} className="brand">
           <Logo size={26} />
-          <span className="brand-name">智策</span>
-          <span className="brand-sub">营销风控双擎智能体平台</span>
+          <span className="brand-name">工小策</span>
+          <span className="brand-sub">营销风控智能体平台</span>
         </Link>
 
         <Button

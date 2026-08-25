@@ -1,4 +1,4 @@
-/* 智策 · 营销工作台（列表 / 看板双视图） */
+/* 工小策 · 营销工作台（列表 / 看板双视图） */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Segmented, Button, App as AntApp, Tag } from 'antd';
@@ -117,7 +117,7 @@ export default function Marketing() {
                             )}
                             {col.key === 'FROZEN' && (
                               <div style={{ marginTop: 6, fontSize: 11, color: 'var(--status-critical)' }}>
-                                双擎联动冻结
+                                联动冻结
                               </div>
                             )}
                           </motion.div>

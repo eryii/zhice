@@ -1,4 +1,4 @@
-/* 智策 · 设置 → 数据湖
+/* 工小策 · 设置 → 数据湖
  * 连接配置、建表引导、造数、拉取、行数统计、清理。
  */
 import { useState, useEffect, useCallback } from 'react';

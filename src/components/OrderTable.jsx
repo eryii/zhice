@@ -1,4 +1,4 @@
-/* 智策 · 工单表格
+/* 工小策 · 工单表格
  * 三个工作台共用一套列定义，保证同一条工单在哪都长一个样。
  */
 import { Link, useNavigate } from 'react-router-dom';

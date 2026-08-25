@@ -1,4 +1,4 @@
-/* 智策 · 移动端触点预览
+/* 工小策 · 移动端触点预览
  * 一线客户经理的实际接单界面：企业微信待办 + 邮件 + 信息号。
  */
 import { useState } from 'react';
@@ -49,7 +49,7 @@ export function PhonePreview() {
         </div>
 
         <div className="phone-header">
-          <div className="phone-title">智策助手</div>
+          <div className="phone-title">工小策助手</div>
           <div className="phone-sub">
             {role.name} · {todos.length} 条待办 · {mails.length + msgs.length} 条消息
           </div>

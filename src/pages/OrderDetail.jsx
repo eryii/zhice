@@ -1,4 +1,4 @@
-/* 智策 · 工单详情与处置 */
+/* 工小策 · 工单详情与处置 */
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
@@ -142,7 +142,7 @@ export default function OrderDetail() {
       {o.status === 'FROZEN' && (
         <Alert
           type="error" showIcon style={{ marginBottom: 14 }}
-          message="本工单已被双擎联动自动冻结"
+          message="本工单已被联动自动冻结"
           description="该客户命中红色风险，营销动作暂停。风险解除后可于处置动作中解冻。"
         />
       )}

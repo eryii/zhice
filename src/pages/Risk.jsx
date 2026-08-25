@@ -1,4 +1,4 @@
-/* 智策 · 风控工作台 */
+/* 工小策 · 风控工作台 */
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Button, Space, Tag } from 'antd';

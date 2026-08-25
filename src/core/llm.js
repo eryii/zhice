@@ -1,4 +1,4 @@
-/* 智策 · 大模型客户端（OpenAI 兼容 /chat/completions）
+/* 工小策 · 大模型客户端（OpenAI 兼容 /chat/completions）
  *
  * 只依赖 OpenAI 兼容协议，因此 OpenRouter / DeepSeek / 硅基流动 / 百炼兼容模式 /
  * 本地 Ollama 都能接，切换只是换 baseURL 与 model。

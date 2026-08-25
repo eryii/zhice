@@ -1,4 +1,4 @@
-/* 智策 · 格式化与脱敏 */
+/* 工小策 · 格式化与脱敏 */
 import { clock } from './clock.js';
 
 const p2 = (n) => String(n).padStart(2, '0');

@@ -1,4 +1,4 @@
-/* 智策 · 系统说明（隐藏页，不进导航）
+/* 工小策 · 系统说明（隐藏页，不进导航）
  *
  * 与系统功能无关、仅用于阐释设计的内容全部集中于此：
  * 分层架构、数据加工链路、六步闭环与角色分工、页面授权矩阵、技术约束。
@@ -95,7 +95,7 @@ export default function Info() {
       <header className="doc-topbar">
         <span className="doc-brand">
           <Logo size={24} />
-          <span className="brand-name">智策</span>
+          <span className="brand-name">工小策</span>
           <span className="doc-title">系统说明</span>
         </span>
         <Button

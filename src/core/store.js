@@ -1,4 +1,4 @@
-/* 智策 · 状态存储
+/* 工小策 · 状态存储
  * localStorage 直存 JSON（PRD 1.2：不上 IndexedDB / Service Worker）。
  *
  * React 桥接方式：state 仍是一个可变对象，引擎照旧原地改；

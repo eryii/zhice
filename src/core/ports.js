@@ -1,4 +1,4 @@
-/* 智策 · 三个端口（PRD 1.3 第 2 条：mock 可换真）
+/* 工小策 · 三个端口（PRD 1.3 第 2 条：mock 可换真）
  *
  *   invokeModel  —— 模型调用
  *   graphQuery   —— 图谱查询

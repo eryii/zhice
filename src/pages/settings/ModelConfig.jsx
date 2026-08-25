@@ -1,4 +1,4 @@
-/* 智策 · 模型接入配置（设置 → 数据源 → 模型端口切到「真实」后展开） */
+/* 工小策 · 模型接入配置（设置 → 数据源 → 模型端口切到「真实」后展开） */
 import { useState } from 'react';
 import {
   Card, Select, Input, InputNumber, Button, Space, Alert, Tag, Descriptions, App as AntApp,

@@ -1,4 +1,4 @@
-/* 智策 · 特征与模型
+/* 工小策 · 特征与模型
  * 展示原始事实 → 特征 → 模型 → 线索的血缘，以及每条线索"为什么是它"。
  */
 import { useState, useEffect, useCallback } from 'react';

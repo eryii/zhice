@@ -1,4 +1,4 @@
-/* 智策 · 场景详情
+/* 工小策 · 场景详情
  *
  * 一个场景的全部配置集中于此：编排、Skill、调度、评测。
  * 此前这四项分散在四个页面，每个都要先选一次场景——按功能切页而对象是场景，
@@ -307,7 +307,7 @@ function FlowTab({ scene, skill, editable = true }) {
             ? `${scene.channel === 'imsg' ? '信息号' : '邮件'}（不生成工单）`
             : '待办 + 工单'}
         </Descriptions.Item>
-        <Descriptions.Item label="双擎联动">
+        <Descriptions.Item label="联动">
           {scene.brake ? '红色风险冻结在途营销工单' : '无'}
         </Descriptions.Item>
       </Descriptions>
@@ -761,7 +761,7 @@ function CronTab({ scene, editable = true }) {
             <Descriptions.Item label="触达渠道">
               {scene.silent ? (scene.channel === 'imsg' ? '信息号（不生成工单）' : '邮件（不生成工单）') : '待办 + 工单'}
             </Descriptions.Item>
-            <Descriptions.Item label="双擎联动">{scene.brake ? '红色风险冻结在途营销工单' : '—'}</Descriptions.Item>
+            <Descriptions.Item label="联动">{scene.brake ? '红色风险冻结在途营销工单' : '—'}</Descriptions.Item>
           </Descriptions>
           <Space style={{ marginTop: 12 }}>
             <Button

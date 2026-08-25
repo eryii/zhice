@@ -1,4 +1,4 @@
-/* 智策 · 双擎驾驶舱 */
+/* 工小策 · 驾驶舱 */
 import { useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Card, Segmented, Table, Button, Row, Col } from 'antd';
@@ -140,7 +140,7 @@ export default function Dashboard() {
     <>
       <PageHeader
         icon="dashboard"
-        title="双擎驾驶舱"
+        title="驾驶舱"
         desc={`数据范围${SCOPE_LABEL[role.scope]} · 截至 ${fmtTime(clock.now())}`}
         extra={<Button icon={<ActionIcon name="demo" />} onClick={() => nav('/settings?tab=demo')}>演示控制台</Button>}
       />

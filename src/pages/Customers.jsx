@@ -1,4 +1,4 @@
-/* 智策 · 客户列表 */
+/* 工小策 · 客户列表 */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Card, Input, Table, Tag, Space } from 'antd';

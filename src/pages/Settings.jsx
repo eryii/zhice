@@ -1,4 +1,4 @@
-/* 智策 · 设置
+/* 工小策 · 设置
  *
  * 所有"这是个演示"的东西都收在这里：剧本造数、时间旅行、一键重置、mock 端口开关。
  * 主导航和工作页面上不再有任何演示脚手架——业务界面看起来就是业务系统。
@@ -131,7 +131,7 @@ function Appearance() {
  * 演示与数据（原演示控制台）
  * ============================================================ */
 const BEATS = [
-  { key: 'rk01-high', scene: 'RK-01', scenario: 'highrisk', label: 'RK-01 舆情 · 高风险（宏远建设）', note: '走完整 6 智能体；红色风险会自动冻结该客户在途营销工单（双擎联动）' },
+  { key: 'rk01-high', scene: 'RK-01', scenario: 'highrisk', label: 'RK-01 舆情 · 高风险（宏远建设）', note: '走完整 6 智能体；红色风险会自动冻结该客户在途营销工单（联动）' },
   { key: 'rk01-guard', scene: 'RK-01', scenario: 'guardrail', label: 'RK-01 · 触发合规检查', note: '初稿含「必然违约」与明文手机号 / 证件号，看审查员打回重写与脱敏' },
   { key: 'rk01-timeout', scene: 'RK-01', scenario: 'timeout', label: 'RK-01 · AI 超时降级', note: '模型端口责任链降级为规则模板，degraded 标记进 Trace' },
   { key: 'rk02', scene: 'RK-02', scenario: 'normal', label: 'RK-02 担保圈传导排查', note: '也可以去宏远建设的客户信息 图谱上点「查一圈」' },
@@ -544,8 +544,8 @@ function About() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
         <Logo size={40} />
         <div>
-          <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: 1 }}>智策</div>
-          <div className="muted" style={{ fontSize: 12.5 }}>银行营销风控双擎智能体平台</div>
+          <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: 1 }}>工小策</div>
+          <div className="muted" style={{ fontSize: 12.5 }}>银行营销风控智能体平台</div>
         </div>
       </div>
 

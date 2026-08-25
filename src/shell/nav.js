@@ -1,4 +1,4 @@
-/* 智策 · 导航与路由元数据
+/* 工小策 · 导航与路由元数据
  * 侧栏、面包屑、命令面板、权限矩阵四处共用这一份声明。
  * 授权粒度是"页面"而不是"分组"——分组只是显示时的归类。
  */
@@ -10,7 +10,7 @@ export const NAV_GROUPS = [
     group: 'home',
     title: '总览',
     items: [
-      { path: '/dashboard', icon: 'dashboard', label: '双擎驾驶舱', desc: '营销与风控两条线的全局指标' },
+      { path: '/dashboard', icon: 'dashboard', label: '驾驶舱', desc: '营销与风控两条线的全局指标' },
     ],
   },
   {

@@ -1,4 +1,4 @@
-/* 智策 · 通用零件：页头、指标块、数字滚动、状态标签、空态 */
+/* 工小策 · 通用零件：页头、指标块、数字滚动、状态标签、空态 */
 import { useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useSpring, useInView } from 'motion/react';
 import { Tag, Empty, Tooltip } from 'antd';

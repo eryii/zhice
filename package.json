@@ -3,7 +3,7 @@
   "private": true,
   "version": "4.0.0",
   "type": "module",
-  "description": "智策 · 银行营销风控双擎智能体平台",
+  "description": "工小策 · 银行营销风控智能体平台",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -1,4 +1,4 @@
-/* 智策 · Paillier 加法同态加密
+/* 工小策 · Paillier 加法同态加密
  *
  * 真实实现，不是占位：
  *   KeyGen   n = pq，λ = lcm(p-1,q-1)，g = n+1，μ = λ⁻¹ mod n

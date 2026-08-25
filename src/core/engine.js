@@ -1,4 +1,4 @@
-/* 智策 · 智能体小组引擎
+/* 工小策 · 智能体小组引擎
  * 一次推送的六步编排：筛选 → 取数 → 分析 → 建议 → 审查 → 分发。
  *
  * 硬约束（PRD 1.3）：
@@ -483,18 +483,18 @@ export async function run(sceneCode, opts = {}) {
         };
       }
 
-      // ---- 双擎联动：风险 → 营销刹车 ----
+      // ---- 联动：风险 → 营销刹车 ----
       if (scene.brake && script.level === '红' && script.customer) {
         const frozen = st().orders.filter(
           (o) => o.customerId === script.customer && o.engine === 'mk' && ['NEW', 'WORKING'].includes(o.status),
         );
         frozen.forEach((o) => {
           o.status = 'FROZEN';
-          o.timeline.push({ time: clock.now(), text: `双擎联动：${sceneCode} 红色风险命中，营销工单自动冻结（${runId}）` });
+          o.timeline.push({ time: clock.now(), text: `联动：${sceneCode} 红色风险命中，营销工单自动冻结（${runId}）` });
         });
         if (frozen.length) {
           s.events.push({ time: Date.now() - t0, name: 'linkage.brake', payload: `冻结在途营销工单 ${frozen.length} 条` });
-          store.audit('系统', '双擎联动·营销刹车', `${customer.name} 红色风险，冻结营销工单 ${frozen.map((o) => o.id).join('、')}`);
+          store.audit('系统', '联动·营销刹车', `${customer.name} 红色风险，冻结营销工单 ${frozen.map((o) => o.id).join('、')}`);
         emit('linkage:brake', { customer: script.customer, count: frozen.length });
         }
       }
