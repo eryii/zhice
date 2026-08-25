@@ -1,13 +1,17 @@
 {
-  "name": "zhice-banking-agent-platform",
+  "name": "gongxiao-banking-agent-platform",
   "private": true,
   "version": "4.0.0",
   "type": "module",
-  "description": "工小策 · 银行营销风控智能体平台",
+  "description": "工小策（营销风控智能体平台）与工小数（行内数据湖与用数平台）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview --port 4173"
+    "preview": "vite preview --port 4173",
+    "demo:record": "node demo/record.mjs",
+    "demo:build": "node demo/build.mjs",
+    "demo:voice": "node demo/narrate.mjs",
+    "demo": "node demo/record.mjs && node demo/build.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.2",
@@ -20,6 +24,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "playwright": "^1.62.1",
     "vite": "^6.0.7"
   }
 }
