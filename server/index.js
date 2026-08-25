@@ -16,6 +16,8 @@ import * as graph from './db/graph.js';
 import { registerRoutes } from './routes/index.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
 import { bootState } from './state.js';
+import { wirePorts } from './ports.js';
+import { syncGraph } from './graph-sync.js';
 
 const app = Fastify({
   logger: {
@@ -68,6 +70,10 @@ try {
 
   const summary = await bootState();
   app.log.info(`工作集载入：${summary.customers} 客户 / ${summary.edges} 关系 / ${summary.orders} 工单`);
+
+  const g = await syncGraph();
+  app.log.info(`图库同步：${g.nodes} 节点 / ${g.edges} 关系`);
+  wirePorts(app.log);
 
   if (config.scheduler) {
     const n = startScheduler(app.log);

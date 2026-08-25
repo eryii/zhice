@@ -362,16 +362,27 @@ export function buildAnalysis(req) {
 
 /* ============================================================
  * 端口二：图谱查询
+ *
+ * 真实现是一个可注入的适配器：服务端注入直连 Neo4j 的版本，浏览器注入
+ * 打服务端 API 的版本，core/ 不认识这两者中的任何一个。
+ *
+ * 这个端口是异步的——图库查询本来就是跨进程的网络调用，装成同步只能靠
+ * 预先把整张图搬进内存，那就等于没接图库。mock 分支也一并返回 Promise，
+ * 免得调用方要区分两种形态。
  * ============================================================ */
-export function graphQuery(customerId, types, depth) {
-  if (portMode('graph') === 'real') return realGraphQuery(customerId, types, depth);
-  return mockGraphQuery(customerId, types, depth);
+let graphAdapter = null;
+
+/** 由宿主在启动时注入，签名 (customerId, types, depth) => Promise<{nodes, edges}> */
+export function configureGraphPort(fn) {
+  graphAdapter = fn;
 }
 
-// eslint-disable-next-line no-unused-vars
-function realGraphQuery(customerId, types, depth) {
-  // 换真时这里查图数据库（Neo4j / NebulaGraph），返回 { nodes, edges }。
-  throw new PortNotConfigured('graph');
+export async function graphQuery(customerId, types, depth) {
+  if (portMode('graph') === 'real') {
+    if (!graphAdapter) throw new PortNotConfigured('graph');
+    return graphAdapter(customerId, types, depth);
+  }
+  return mockGraphQuery(customerId, types, depth);
 }
 
 function mockGraphQuery(custId, types, depth) {

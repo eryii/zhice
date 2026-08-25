@@ -28,6 +28,10 @@ import TraceDetail from './pages/TraceDetail.jsx';
 import Audit from './pages/Audit.jsx';
 import Settings from './pages/Settings.jsx';
 import NotFound from './pages/NotFound.jsx';
+import { wireBrowserPorts } from './shell/serverPorts.js';
+
+// 端口默认是 mock，这行只是把"真实"分支该打哪儿告诉 core/，不会主动发请求
+wireBrowserPorts();
 
 function useResolvedDark() {
   const settings = useSettings();

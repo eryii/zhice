@@ -14,6 +14,7 @@ import { on } from '../../src/core/bus.js';
 import * as pgdb from '../db/pg.js';
 import * as graph from '../db/graph.js';
 import { listJobs } from '../scheduler.js';
+import { neighborhood, guaranteeCircle, stats as graphStats } from '../graph-sync.js';
 
 export async function registerRoutes(app) {
   /* ---------- 健康检查 ---------- */
@@ -60,6 +61,31 @@ export async function registerRoutes(app) {
     } catch (e) {
       return reply.code(400).send({ error: e.message });
     }
+  });
+
+  /* ---------- 图谱查询：浏览器的 graphQuery 端口打这里 ---------- */
+  app.post('/api/graph', async (req, reply) => {
+    const { customerId, types, depth } = req.body || {};
+    if (!customerId) return reply.code(400).send({ error: '缺少 customerId' });
+    try {
+      return await neighborhood(customerId, types, depth);
+    } catch (e) {
+      return reply.code(502).send({ error: `图库查询失败：${e.message}` });
+    }
+  });
+
+  /* ---------- 担保圈：带跳数，跳数即风险传导距离 ---------- */
+  app.get('/api/graph/circle/:id', async (req, reply) => {
+    try {
+      const types = req.query.types ? String(req.query.types).split(',') : ['guarantee'];
+      return { members: await guaranteeCircle(req.params.id, types) };
+    } catch (e) {
+      return reply.code(502).send({ error: e.message });
+    }
+  });
+
+  app.get('/api/graph/stats', async (req, reply) => {
+    try { return await graphStats(); } catch (e) { return reply.code(502).send({ error: e.message }); }
   });
 
   /* ---------- 顺着担保关系查一圈 ---------- */

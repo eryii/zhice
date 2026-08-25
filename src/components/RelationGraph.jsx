@@ -4,7 +4,7 @@
  * 讲"担保圈A 这五家"时手指指的位置不能变。入场动画从中心展开，
  * 边先长出来再落节点，读起来就是"从这个客户出发查一圈"。
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
 import { store } from '../core/store.js';
@@ -52,7 +52,18 @@ export function RelationGraph({ centerId, depth = 1, types = null, onSelect, hei
   const [hover, setHover] = useState(null);
   const { enabled, dur } = useMotionPrefs();
 
-  const { nodes, edges } = graphQuery(centerId, types, depth);
+  // 图谱查询是端口调用，接上图库后就是一次网络往返，只能异步取。
+  // types 是调用方每次渲染新建的数组，直接进依赖会无限重取，所以按内容比。
+  const typeKey = types ? types.join(',') : '';
+  const [graph, setGraph] = useState({ nodes: [centerId], edges: [] });
+  useEffect(() => {
+    let alive = true;
+    graphQuery(centerId, typeKey ? typeKey.split(',') : null, depth)
+      .then((g) => { if (alive) setGraph(g); })
+      .catch(() => { if (alive) setGraph({ nodes: [centerId], edges: [] }); });
+    return () => { alive = false; };
+  }, [centerId, typeKey, depth]);
+  const { nodes, edges } = graph;
   const W = 660;
   const H = height;
   const cx = W / 2;

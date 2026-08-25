@@ -342,7 +342,7 @@ export async function run(sceneCode, opts = {}) {
         ts.end = Date.now() - t0;
         let ret = 'mock 数据包';
         if (tname === 'graph_query') {
-          ret = customer ? `${graphQuery(customer.id, null, 1).nodes.length} 个关联主体` : '0';
+          ret = customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0';
         }
         ts.attrs = { 来源: meta.from, 入参: script.customer || '-', 返回: ret };
         if (meta.federated) {
@@ -579,7 +579,7 @@ export function confirmPending(runId) {
 
 /* ---------- 关联排查：顺着担保 / 股权关系查一圈 ---------- */
 export async function relatedScan(seedCustomerId, edgeTypes) {
-  const { nodes } = graphQuery(seedCustomerId, edgeTypes || ['guarantee'], 2);
+  const { nodes } = await graphQuery(seedCustomerId, edgeTypes || ['guarantee'], 2);
   const members = nodes.filter((id) => id !== seedCustomerId);
   const runId = store.nextRunId();
   const t0 = Date.now();
