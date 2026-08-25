@@ -1,4 +1,4 @@
-/* 智策 · 双擎驾驶舱 */
+/* 工小策 · 双擎驾驶舱 */
 import { useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Card, Segmented, Table, Button, Row, Col } from 'antd';

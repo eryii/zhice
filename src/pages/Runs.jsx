@@ -1,4 +1,4 @@
-/* 智策 · 推送运行台账 */
+/* 工小策 · 推送运行台账 */
 import { useNavigate } from 'react-router-dom';
 import { Card, Table, Tag } from 'antd';
 import { useStore } from '../core/store.js';

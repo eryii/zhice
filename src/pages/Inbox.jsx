@@ -1,4 +1,4 @@
-/* 智策 · 员工收件箱（四渠道聚合 + 四态回执） */
+/* 工小策 · 员工收件箱（四渠道聚合 + 四态回执） */
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Segmented, Badge, Tooltip, Tabs } from 'antd';

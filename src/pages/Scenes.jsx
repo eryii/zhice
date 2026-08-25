@@ -1,4 +1,4 @@
-/* 智策 · 场景中心（22 类树 + 零代码新增向导） */
+/* 工小策 · 场景中心（22 类树 + 零代码新增向导） */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {

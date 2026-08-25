@@ -1,4 +1,4 @@
-/* 智策 · 数据湖 LLM 造数面板
+/* 工小数 · LLM 造数
  *
  * 确定性造数负责规模，LLM 负责业务语义。
  * 生成结果先落预览表，逐行标出校验结果，确认后才写库——不做静默入库。
@@ -7,9 +7,12 @@ import { useState } from 'react';
 import {
   Card, Select, Input, InputNumber, Button, Space, Table, Tag, Alert, App as AntApp,
 } from 'antd';
-import { LAKE_SCHEMAS, generateRows } from '../../core/lake/llmgen.js';
-import { appendLakeRows, fetchCustomerIds, isRemote } from '../../core/db/repo.js';
+import { LAKE_SCHEMAS, generateRows } from '../lake/llmgen.js';
+import { appendLakeRows, fetchCustomerIds } from '../../core/db/repo.js';
+import { isConfigured } from '../../core/db/client.js';
 import { isLLMReady, getLLMConfig } from '../../core/llm.js';
+import { PageHeader } from '../../components/Common.jsx';
+import { ModelConfig } from '../../components/ModelConfig.jsx';
 
 const INTENT_PRESETS = {
   lake_customers: [
@@ -24,7 +27,7 @@ const INTENT_PRESETS = {
   ],
 };
 
-export function LLMGenPanel() {
+export default function LLMGen() {
   const { message } = AntApp.useApp();
   const [table, setTable] = useState('lake_customers');
   const [count, setCount] = useState(8);
@@ -34,7 +37,7 @@ export function LLMGenPanel() {
   const [writing, setWriting] = useState(false);
 
   const ready = isLLMReady();
-  const remote = isRemote();
+  const remote = isConfigured();
   const schema = LAKE_SCHEMAS[table];
 
   const gen = async () => {
@@ -74,12 +77,18 @@ export function LLMGenPanel() {
   }));
 
   return (
-    <Card size="small" title="LLM 造数" style={{ marginTop: 14 }}>
+    <>
+      <PageHeader
+        icon="skills"
+        title="LLM 造数"
+        desc="确定性造数负责规模，大模型负责业务语义；生成结果先预览校验，确认后才写库"
+      />
+      <Card size="small">
       {!ready && (
         <Alert
           type="warning" showIcon style={{ marginBottom: 12 }}
           message="未配置模型端点"
-          description="LLM 造数需要先在「数据源 → 模型接入」填写端点与密钥。"
+          description="LLM 造数需要先在下方「模型接入」填写端点与密钥。"
         />
       )}
 
@@ -143,12 +152,15 @@ export function LLMGenPanel() {
               写入 {table}（{result.rows.length} 行）
             </Button>
             <Button size="small" onClick={() => setResult(null)}>丢弃</Button>
-            {!remote && <span className="muted" style={{ fontSize: 11.5 }}>本地数据源不落库，切到 Supabase 后可写入</span>}
+            {!remote && <span className="muted" style={{ fontSize: 11.5 }}>未连库，先到「造数与库表」填连接配置</span>}
           </Space>
         </div>
       )}
-    </Card>
+      </Card>
+
+      <div style={{ marginTop: 14 }}>
+        <ModelConfig />
+      </div>
+    </>
   );
 }
-
-export default LLMGenPanel;

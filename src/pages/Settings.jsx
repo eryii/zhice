@@ -1,7 +1,9 @@
-/* 智策 · 设置
+/* 工小策 · 设置
  *
  * 所有"这是个演示"的东西都收在这里：剧本造数、时间旅行、一键重置、mock 端口开关。
  * 主导航和工作页面上不再有任何演示脚手架——业务界面看起来就是业务系统。
+ *
+ * 「数据接入」只管连上工小数并把数据拉下来；造数、特征、模型在工小数那边，不在这里。
  */
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
@@ -19,8 +21,8 @@ import { PageHeader } from '../components/Common.jsx';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
 import { ActionIcon, PageIcon, RoleIcon, ChannelIcon } from '../icons.jsx';
 import { Logo } from '../components/Logo.jsx';
-import DataLake from './settings/DataLake.jsx';
-import { ModelConfig } from './settings/ModelConfig.jsx';
+import DataAccess from './settings/DataAccess.jsx';
+import { ModelConfig } from '../components/ModelConfig.jsx';
 import { isLLMReady } from '../core/llm.js';
 import { DatabaseOutlined } from '@ant-design/icons';
 
@@ -40,7 +42,7 @@ export default function Settings() {
           onChange={(k) => setParams({ tab: k })}
           items={[
             { key: 'appearance', label: <span><ActionIcon name="appearance" /> 外观</span>, children: <Appearance /> },
-            { key: 'lake', label: <span><DatabaseOutlined /> 数据湖</span>, children: <DataLake /> },
+            { key: 'lake', label: <span><DatabaseOutlined /> 数据接入</span>, children: <DataAccess /> },
             { key: 'demo', label: <span><ActionIcon name="demo" /> 演示与数据</span>, children: <DemoConsole /> },
             { key: 'ports', label: <span><ActionIcon name="ports" /> 数据源</span>, children: <Ports /> },
             { key: 'perm', label: <span><ActionIcon name="perm" /> 权限与角色</span>, children: <Permissions /> },
@@ -140,6 +142,13 @@ const BEATS = [
   { key: 'rk11', scene: 'RK-11', scenario: 'normal', label: 'RK-11 行业资讯直达（不生成工单）' },
   { key: 'mk01', scene: 'MK-01', scenario: 'normal', label: 'MK-01 新注册企业拓展（批量 2 户）' },
   { key: 'mk07', scene: 'MK-07', scenario: 'normal', label: 'MK-07 集团融资商机', note: '建议员后有人工确认点；分析里含 RK-03 集团授信风险预检结论' },
+  { key: 'rk03', scene: 'RK-03', scenario: 'normal', label: 'RK-03 集团统一授信超限（星辰集团）', note: '按股权关系归并 4 家成员户，区分「已超限」与「在途申请批复后超限」' },
+  { key: 'rk05', scene: 'RK-05', scenario: 'normal', label: 'RK-05 受托支付资金回流（星辰置业）', note: '红色风险，会冻结星辰置业在途的营销工单——第二个双擎联动样本' },
+  { key: 'rk10', scene: 'RK-10', scenario: 'normal', label: 'RK-10 可疑交易线索（恒信商贸）', note: '合规条线：Skill 强制「疑似」措辞，是否报送留给反洗钱岗' },
+  { key: 'mk02', scene: 'MK-02', scenario: 'normal', label: 'MK-02 供应链拓客（迅达精密）', note: '取数会走关系图谱，判断依据来自核心企业中核装备那一侧' },
+  { key: 'mk04', scene: 'MK-04', scenario: 'normal', label: 'MK-04 代发客群零售转化（刘芳）', note: '个人客户，取数集合里没有授信敞口；派单落到零售客户经理' },
+  { key: 'mk09', scene: 'MK-09', scenario: 'normal', label: 'MK-09 到期续作商机（东部电力）', note: '与 RK-09 同源信号，靠履约表现分流到营销侧' },
+  { key: 'mk10', scene: 'MK-10', scenario: 'normal', label: 'MK-10 大额资金流出挽留（精工液压）', note: '异常检测模型 outflow_burst 的落点' },
 ];
 
 function DemoConsole() {
@@ -544,7 +553,7 @@ function About() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
         <Logo size={40} />
         <div>
-          <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: 1 }}>智策</div>
+          <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: 1 }}>工小策</div>
           <div className="muted" style={{ fontSize: 12.5 }}>银行营销风控双擎智能体平台</div>
         </div>
       </div>

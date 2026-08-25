@@ -1,4 +1,4 @@
-/* 智策 · 营销工作台（列表 / 看板双视图） */
+/* 工小策 · 营销工作台（列表 / 看板双视图） */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Segmented, Button, App as AntApp, Tag } from 'antd';

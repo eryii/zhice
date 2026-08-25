@@ -1,4 +1,4 @@
-/* 智策 · 编排模型
+/* 工小策 · 编排模型
  *
  * 场景的执行流水线由一串节点组成，而不再是一个 squad 字符串数组。
  * 升级的意义在于三件事：
@@ -240,6 +240,10 @@ export function cfg(node, key) {
 /** 场景默认的取数工具集——旧的按场景编码分支挪到这里 */
 export function defaultTools(scene) {
   if (scene.code === 'RK-01') return ['customer_profile', 'credit_exposure', 'graph_query', 'news_search'];
+  // 供应链拓客的判断依据在核心企业那一侧，不查图谱就只剩一个空壳客户
+  if (scene.code === 'MK-02') return ['customer_profile', 'credit_exposure', 'graph_query', 'product_match'];
+  // 代发客群是个人客户，没有授信敞口可取
+  if (scene.code === 'MK-04') return ['customer_profile', 'product_match'];
   if (scene.engine === 'mk') return ['customer_profile', 'credit_exposure', 'product_match'];
   return ['customer_profile', 'credit_exposure', 'graph_query', 'policy_lookup'];
 }

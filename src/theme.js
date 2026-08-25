@@ -1,5 +1,8 @@
-/* 智策 · antd 主题映射
+/* 工小策 · antd 主题映射
  * 把 global.css 里的设计令牌喂给 antd，保证「自有组件」和「antd 组件」同色同角同影。
+ *
+ * 主色与 --brand 保持一致（工小策＝暗工行红，工小数＝钢蓝）；
+ * colorInfo 一律留在蓝色系——info 类提示不跟着品牌走，否则「提示」和「品牌强调」撞色。
  */
 import { theme as antdTheme } from 'antd';
 
@@ -12,9 +15,15 @@ const shared = {
   wireframe: false,
 };
 
+/* 两套品牌主色：工小策（暗工行红）与工小数（钢蓝）。key 与 <html data-app> 一致。 */
+export const BRAND = {
+  celue: { light: '#A80D15', dark: '#D9414C' },
+  shu: { light: '#25628F', dark: '#5E9CC9' },
+};
+
 const light = {
   ...shared,
-  colorPrimary: '#2a78d6',
+  colorPrimary: BRAND.celue.light,
   colorInfo: '#2a78d6',
   colorSuccess: '#0ca30c',
   colorWarning: '#eda100',
@@ -33,7 +42,7 @@ const light = {
 
 const dark = {
   ...shared,
-  colorPrimary: '#3987e5',
+  colorPrimary: BRAND.celue.dark,
   colorInfo: '#3987e5',
   colorSuccess: '#0ca30c',
   colorWarning: '#c98500',
@@ -62,12 +71,13 @@ const components = {
   Drawer: { paddingLG: 20 },
 };
 
-export function buildTheme(isDark, density) {
+export function buildTheme(isDark, density, app = 'celue') {
   const algorithm = [isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm];
   if (density === 'compact') algorithm.push(antdTheme.compactAlgorithm);
+  const brand = (BRAND[app] || BRAND.celue)[isDark ? 'dark' : 'light'];
   return {
     algorithm,
-    token: isDark ? dark : light,
+    token: { ...(isDark ? dark : light), colorPrimary: brand },
     components,
   };
 }

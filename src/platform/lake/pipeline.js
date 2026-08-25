@@ -1,11 +1,11 @@
-/* 智策 · 打分作业
+/* 工小数 · 打分作业
  *
  * 特征表 → 三类模型 → 线索候选。跑完把 KS/AUC 写回模型登记表。
  * 这一步的产出（score / reason_codes / features 快照）会一路带到工单和 Trace 上，
  * 所以工单里那句"为什么是它"是有出处的，不是大模型编的。
  */
 import { scorecard, anomalyDetect, riskDiffusion, evaluate, round } from './models.js';
-import { SCORECARDS, ANOMALY_MODELS, GRAPH_MODELS } from './modelConfig.js';
+import { SCORECARDS, ANOMALY_MODELS, GRAPH_MODELS } from '../../core/lake/modelConfig.js';
 
 const D = 86400e3;
 const levelOf = (s) => (s >= 85 ? '红' : s >= 70 ? '橙' : s >= 55 ? '黄' : '绿');

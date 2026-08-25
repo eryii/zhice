@@ -1,4 +1,4 @@
-/* 智策 · 标识
+/* 工小策 · 标识
  *
  * 两段 180° 旋转对称的弧扣在一起，中心一个共享节点：
  *   · 蓝弧（营销）向上收，橙弧（风控）向下收——两个引擎方向相反
@@ -17,7 +17,7 @@ export function Logo({ size = 28, className, style }) {
       viewBox="0 0 32 32"
       fill="none"
       role="img"
-      aria-label="智策"
+      aria-label="工小策"
     >
       <path
         d="M5.6 19.7A11 11 0 0 1 16 5"
@@ -41,7 +41,7 @@ export function Wordmark() {
   return (
     <>
       <Logo size={26} />
-      <span className="brand-name">智策</span>
+      <span className="brand-name">工小策</span>
     </>
   );
 }

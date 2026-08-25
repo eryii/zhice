@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>工小数 · 行内数据湖与用数平台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Cellipse%20cx%3D%2216%22%20cy%3D%228.5%22%20rx%3D%2210%22%20ry%3D%224%22%20stroke%3D%22%2325628F%22%20stroke-width%3D%222.6%22%2F%3E%3Cpath%20d%3D%22M6%208.5v15c0%202.2%204.5%204%2010%204s10-1.8%2010-4v-15%22%20stroke%3D%22%2325628F%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M6%2016c0%202.2%204.5%204%2010%204s10-1.8%2010-4%22%20stroke%3D%22%235E9CC9%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+<script>
+  // 与工小策共用一份外观偏好（同源 localStorage），首屏前定好主题避免白闪
+  try {
+    var s = JSON.parse(localStorage.getItem('zhice-state-v4') || '{}');
+    var t = (s.settings && s.settings.theme) || 'system';
+    var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-density', (s.settings && s.settings.density) || 'default');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+  // 品牌色走蓝，和工小策的红分开
+  document.documentElement.setAttribute('data-app', 'shu');
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/platform/main.jsx"></script>
+</body>
+</html>

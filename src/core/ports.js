@@ -1,4 +1,4 @@
-/* 智策 · 三个端口（PRD 1.3 第 2 条：mock 可换真）
+/* 工小策 · 三个端口（PRD 1.3 第 2 条：mock 可换真）
  *
  *   invokeModel  —— 模型调用
  *   graphQuery   —— 图谱查询
@@ -250,14 +250,96 @@ export function buildAnalysis(req) {
       break;
     }
     case 'MK-07': {
-      a.conclusion = '星辰控股 15 亿中票 90 天后到期，合并负债率 68.4% 越阈值，存在确定性再融资需求；风险预检（RK-03）：集团统一授信占用 77%，剩余额度可承接承销，不涉超限。';
+      a.conclusion = '星辰控股 15 亿中票 90 天后到期，合并负债率 68.4% 越阈值，存在确定性再融资需求；风险预检（RK-03）：集团统一授信 15 亿已批 14.7 亿，增贷空间不足，但承销不占用信贷额度，不涉超限。';
       a.points = [
         { text: '15 亿中期票据 2026-11-03 到期，再融资窗口约 60 天', evidence: ev('bond.maturity', '2026-11-03') },
         { text: '合并资产负债率 68.4%，越 65% 监控阈值，直接增贷空间有限，债券承销更适配', evidence: ev('finance.leverage', '68.4%') },
-        { text: '【风险预检 RK-03】集团统一授信 8 亿占用 6.2 亿（77%），承销业务不占用信贷额度，无超限风险', evidence: ev('group_credit.usage', '77%') },
+        { text: '【风险预检 RK-03】集团统一授信 15 亿、已批 14.7 亿（98%），信贷额度已近用尽；承销业务不占用信贷额度，无超限风险', evidence: ev('group_credit.approved', '14.7亿/15亿') },
         { text: '他行动向：两家股份行近期对集团做过路演，窗口竞争激烈', evidence: ev('crm.competitor', '2家股份行') },
       ];
       a.confidence = 0.81;
+      break;
+    }
+    case 'RK-03': {
+      a.conclusion = '星辰集团四家成员户已批授信 14.7 亿，占统一授信额度 15 亿的 98%；星辰置业 2.4 亿增额申请批复后合计 17.1 亿，将超限 2.1 亿，建议先压降后受理。';
+      a.points = [
+        { text: '集团口径归并：星辰控股 8 亿 / 新能源 3 亿 / 置业 2.5 亿 / 智造 1.2 亿，合计已批 14.7 亿', evidence: ev('group_credit.members', '4 户 / 14.7亿') },
+        { text: '合计用信 11.5 亿，集团整体用信率 78.2%，额度使用充分', evidence: ev('group_credit.used', '11.5亿') },
+        { text: '在途申请：星辰置业项目贷增额 2.4 亿，批复后合计 17.1 亿，超统一授信额度 2.1 亿', evidence: ev('credit_apply.pending', '2.4亿') },
+        { text: '建议压降顺序：星辰智造 1.2 亿授信用信率仅 66.7%，为低效占用，可先压降 0.5 亿；其余缺口由置业申请金额下调补足', evidence: ev('group_credit.member.C013', '8000万/12000万') },
+        { text: '按《集团客户授信业务风险管理指引》第九条，越限的须先压降存量再行受理', evidence: ev('policy_lookup.K-006', '《集团客户授信业务风险管理指引》第九条') },
+      ];
+      a.confidence = 0.91;
+      break;
+    }
+    case 'RK-05': {
+      a.conclusion = `${cName} 2.4 亿项目贷受托支付资金 5 日内经两层通道回流关联方 6,200 万（回流率 77.5%），用途特征与合同约定不符，建议立即启动用途核查并暂停后续放款。`;
+      a.points = [
+        { text: '受托支付：T 日向宏基建材支付 8,000 万，合同用途为工程材料采购', evidence: ev('loan.entrust_pay', '8000万 / 宏基建材') },
+        { text: '回流路径：宏基建材 → 两层通道账户 → 海川置地，T+3 至 T+5 分 4 笔到账 6,200 万', evidence: ev('txn.trace_path', '2 跳 / 4 笔 / 6200万') },
+        { text: '海川置地与借款人存在「项目合作往来」交易关系，属关联方口径', evidence: ev('graph_query.relation', 'C012 ↔ C060 txn') },
+        { text: `借款人当前用信 ${fmtMoney(exp.used)}，占授信 ${exp.credit ? Math.round(exp.used / exp.credit * 100) : 0}%，无二次放款缓冲`, evidence: ev('credit_exposure.total', `${exp.used}万`) },
+        { text: '按《固定资产贷款管理暂行办法》第二十五条，资金短期回流应认定用途违规，视情况提前收回', evidence: ev('policy_lookup.K-007', '《固定资产贷款管理暂行办法》第二十五条') },
+      ];
+      a.confidence = 0.89;
+      break;
+    }
+    case 'RK-10': {
+      a.conclusion = `${cName}账户近 30 日交易特征疑似符合「拆分规避大额上报 + 快进快出」，建议移交反洗钱岗核查并补充贸易背景尽调，是否报送由反洗钱岗决定。`;
+      a.points = [
+        { text: '拆分规避：41 笔单笔金额集中于 4.6~4.9 万元，紧贴 5 万元大额上报线', evidence: ev('txn.split_pattern', '41 笔 / 4.6~4.9万') },
+        { text: '快进快出：其中 33 笔当日进当日出，账户日终余额始终低于 8 万元', evidence: ev('txn.same_day_out', '33/41') },
+        { text: '异地集中：对手方涉 3 个异地省份共 9 个账户，与客户经营地及批发零售业态不匹配', evidence: ev('txn.counterparty_geo', '3 省 / 9 户') },
+        { text: '未见对应贸易背景单证（合同、发票、物流）', evidence: ev('customer_profile.trade_doc', '缺失') },
+        { text: '按《大额交易和可疑交易报告管理办法》第十一条，应作为可疑线索提交核查', evidence: ev('policy_lookup.K-008', '《金融机构大额交易和可疑交易报告管理办法》第十一条') },
+      ];
+      a.confidence = 0.83;
+      break;
+    }
+    case 'MK-02': {
+      a.conclusion = `${cName}为核心企业中核装备的一级供应商，近 60 日新增确权应付 3,200 万、账期 90 天，存在明确的账期占用融资缺口，建议以「开户 + 保理」组合切入。`;
+      a.points = [
+        { text: '核心企业中核装备（AA 评级）新增对其确权应付 3,200 万，账期 90 天', evidence: ev('graph_query.supply', 'C020 → C023 新增应付') },
+        { text: '合作 3 年、履约稳定，保理额度可按确权应付的 80% 测算，约 2,560 万', evidence: ev('crm.coop_years', '3 年') },
+        { text: '客户尚未在我行开户，结算与融资可一次性承接，避免只做单笔融资', evidence: ev('customer_profile.acct', '未开户') },
+        { text: '保理基于核心企业信用，不占用对手方自身授信，审批路径短', evidence: ev('product_match.PR-06', '供应链保理') },
+      ];
+      a.confidence = 0.8;
+      break;
+    }
+    case 'MK-04': {
+      const aum = customer && customer.aum != null ? customer.aum : 0;
+      a.conclusion = `${cName}代发入账已 14 个月且金额稳定，但零售产品持有为零、资金留存率仅 22%，建议以信用卡作为第一个产品切入，再引导首笔理财。`;
+      a.points = [
+        { text: '月均代发 1.8 万元，连续 14 个月无中断，收入稳定性良好', evidence: ev('payroll.months', '14 个月') },
+        { text: `账户留存 AUM 仅 ${aum} 万元，工资到账次日转出 78%，资金未沉淀`, evidence: ev('txn.retention_ratio', '22%') },
+        { text: '我行信用卡 / 消费贷 / 理财持有数均为 0，属零渗透客户', evidence: ev('crm.product_hold', '0/3') },
+        { text: '转化顺序建议：信用卡（门槛最低）→ 首笔理财 → 消费贷；理财须提示过往业绩不代表未来表现', evidence: ev('policy_lookup.K-004', '《对公客户营销行为规范》第五条') },
+      ];
+      a.confidence = 0.76;
+      break;
+    }
+    case 'MK-09': {
+      a.conclusion = `${cName}存续项目贷 9,000 万距到期 58 天，36 期还款零逾期、结算贡献稳定，建议提前 30 天介入，按「平续 + 增额 3,000 万」方案沟通。`;
+      a.points = [
+        { text: '存续项目贷 9,000 万，2026-10-15 到期，剩余 58 天，处于 60 天介入窗口内', evidence: ev('loan.maturity', '2026-10-15') },
+        { text: '履约前提：36 期还款零逾期，五级分类始终为正常，无主动增额禁止项', evidence: ev('loan.overdue_days', '0') },
+        { text: `授信 ${fmtMoney(exp.credit)}、用信 ${fmtMoney(exp.used)}，剩余空间 ${fmtMoney(exp.credit - exp.used)}，可覆盖增额需求`, evidence: ev('credit_exposure.total', `${exp.credit - exp.used}万`) },
+        { text: '近一年结算流水 2.4 亿，综合收益覆盖资金成本，具备重定价让利空间', evidence: ev('txn.settle_year', '2.4亿') },
+      ];
+      a.confidence = 0.85;
+      break;
+    }
+    case 'MK-10': {
+      a.conclusion = `${cName}近 14 日累计他行转出 1,850 万、日均余额降幅 63%，且伴随结算笔数下降 41%，判定为他行搬家而非经营性支出，建议 3 日内上门挽留。`;
+      a.points = [
+        { text: '近 14 日累计转出 1,850 万，日均余额由 2,100 万降至 780 万（-63%）', evidence: ev('anomaly.outflow_burst', '1850万 / -63%') },
+        { text: '对手方为两家股份行同名账户，非供应商或员工，排除经营性支出', evidence: ev('txn.counterparty_same_name', '2 家股份行') },
+        { text: '同期我行结算笔数环比 -41%，主结算行地位正在流失', evidence: ev('txn.settle_count_mom', '-41%') },
+        { text: '推断原因：该客户为供应链上游，他行近期对中核装备供应商做过批量授信推介，可能以额度与价格切入', evidence: ev('crm.competitor', '他行批量推介') },
+        { text: '可置换方案：结算价格套餐挽留档 + 供应链保理提额；价格让步需主管确认，话术中不直接报价', evidence: ev('product_match.PR-10', '结算价格套餐 · 挽留档') },
+      ];
+      a.confidence = 0.79;
       break;
     }
     default: {

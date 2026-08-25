@@ -1,4 +1,4 @@
-/* 智策 · 客户信息（关系图谱 + 顺着担保关系查一圈） */
+/* 工小策 · 客户信息（关系图谱 + 顺着担保关系查一圈） */
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {

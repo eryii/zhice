@@ -1,4 +1,4 @@
-/* 智策 · 数据湖 LLM 造数
+/* 工小数 · LLM 造数
  *
  * 确定性伪随机造得出规模，造不出业务语义——
  * 「一家表面正常但担保圈里有雷的制造企业」这种边缘案例只能靠语言模型生成。
@@ -6,7 +6,7 @@
  * 但模型输出不可信：这里 schema 驱动生成，逐行校验后才入库。
  * 校验不通过的行直接丢弃并计数，不做静默修补——数据质量问题必须看得见。
  */
-import { chat, extractJSON, isLLMReady } from '../llm.js';
+import { chat, extractJSON, isLLMReady } from '../../core/llm.js';
 
 /* ---------- 表结构声明：既用于拼提示词，也用于校验 ---------- */
 export const LAKE_SCHEMAS = {
@@ -32,9 +32,9 @@ export const LAKE_SCHEMAS = {
     pk: 'id',
     fields: {
       id: { type: 'string', pattern: /^SIG-[\w-]+$/, desc: '信号号，形如 SIG-1001' },
-      source: { type: 'enum', values: ['news', 'gov', 'collateral', 'loan', 'txn', 'bond'] },
+      source: { type: 'enum', values: ['news', 'gov', 'collateral', 'loan', 'txn', 'bond', 'credit', 'payroll'] },
       scene_code: { type: 'string', pattern: /^(MK|RK)-\d{2}$/, desc: '命中场景编码' },
-      customer_id: { type: 'string', pattern: /^C\d{3,}$/, desc: '必须是已存在的客户号' },
+      customer_id: { type: 'string', pattern: /^[CP]\d{3,}$/, desc: '必须是已存在的客户号（C 开头对公 / P 开头个人）' },
       level: { type: 'enum', values: ['红', '橙', '黄', '绿'] },
       title: { type: 'string', max: 80, desc: '一句话事实，须含可核验的具体数字' },
       detail: { type: 'string', max: 200, desc: '补充细节，含金额、时间、主体' },

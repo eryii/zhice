@@ -1,7 +1,7 @@
-/* 智策 · Supabase 连接
+/* 工小策 · Supabase 连接
  *
  * 连接配置有两个来源，优先级从高到低：
- *   1. 设置 → 数据湖 里手填的（存 localStorage，方便换机器演示）
+ *   1. 设置 → 数据接入（工小数则是「造数与库表」）里手填的（存 localStorage，方便换机器演示）
  *   2. 构建时的 .env.local
  *
  * 密钥兼容两代命名：
@@ -50,7 +50,7 @@ let cached = null;
 export function getClient() {
   if (cached) return cached;
   const { url, anonKey } = readConfig();
-  if (!url || !anonKey) throw new Error('未配置 Supabase 连接（设置 → 数据湖）');
+  if (!url || !anonKey) throw new Error('未配置数据库连接（工小策：设置 → 数据接入；工小数：造数与库表）');
   cached = createClient(url, anonKey, {
     auth: { persistSession: false },
     db: { schema: 'public' },

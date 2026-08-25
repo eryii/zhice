@@ -1,4 +1,4 @@
-/* 智策 · 仓储层（第四个端口：数据源）
+/* 工小策 · 仓储层（第四个端口：数据源）
  *
  * 设计取舍：不把页面改成异步。
  * Supabase 是**记录系统**，内存里的 store 是**工作集**：
@@ -286,7 +286,7 @@ export function pushEval(e, onFail) {
 
 /* ============================================================
  * 感知：从信号事实表里捡一条未消费的信号
- * 这是「模拟从行内数据湖拿数据」的落点——不再读写死的剧本
+ * 这是「从工小数（行内数据湖与用数平台）拿数据」的落点——不再读写死的剧本
  * ============================================================ */
 export async function claimSignal(sceneCode, customerId) {
   if (!isRemote()) return null;
@@ -331,9 +331,9 @@ export async function claimSignal(sceneCode, customerId) {
   };
 }
 
-/** 数据湖里各场景还剩多少条未消费信号 */
+/** 工小数里各场景还剩多少条未消费信号 */
 export async function signalBacklog() {
-  if (!isRemote()) return {};
+  if (!isConfigured()) return {};
   const sb = getClient();
   const { data, error } = await sb
     .from('lake_signals')
@@ -347,7 +347,7 @@ export async function signalBacklog() {
 }
 
 /* ============================================================
- * 造数：把生成好的数据湖批量写进库
+ * 造数：把工小数生成好的湖数据批量写进库
  * ============================================================ */
 const CHUNK = 500;
 
@@ -416,7 +416,7 @@ async function deleteAll(table) {
   }
 }
 
-/** 清空数据湖三张表（不动平台侧数据） */
+/** 清空湖侧三张主表（不动 app_* 的平台数据） */
 export async function truncateLake() {
   // 先删子表再删主表：虽然外键是 on delete cascade，显式删更可预期
   for (const t of ['lake_signals', 'lake_relations', 'lake_customers']) {
@@ -509,6 +509,9 @@ export async function writeLake(lake, onProgress) {
     onProgress, '关系图谱', 'insert');
   await insertChunked('lake_signals', lake.signals, onProgress, '信号事实表');
 }
+
+/** 湖里的客户名录（工小数 的模型页要把客户号显示成名字，它不走内存 store） */
+export const fetchLakeCustomers = () => fetchAll('lake_customers');
 
 /** 取当前湖里的客户号集合——LLM 造信号时用来约束外键 */
 export async function fetchCustomerIds() {

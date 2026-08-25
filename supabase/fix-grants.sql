@@ -1,4 +1,4 @@
--- 智策 · 补授权（表已建好、但报 42501 permission denied 时跑这一段）
+-- 工小策 · 补授权（表已建好、但报 42501 permission denied 时跑这一段）
 -- 也可以直接重跑完整的 schema.sql，它是幂等的。
 
 grant usage on schema public to anon, authenticated;

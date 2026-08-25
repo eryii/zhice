@@ -1,4 +1,4 @@
-/* 智策 · 设计令牌与全局样式
+/* 工小策 · 设计令牌与全局样式
  *
  * 配色取自经过校验的数据可视化调色板（CVD ΔE / 对比度 / 明度带三项全部通过），
  * 浅深两套是各自选定的步进值，不是简单反色。
@@ -19,10 +19,11 @@
   --line-1: #e1e0d9;
   --line-2: #c3c2b7;
 
-  /* 品牌 */
-  --brand: #2a78d6;
-  --brand-weak: #cde2fb;
-  --brand-hover: #3987e5;
+  /* 品牌：工小策主色。基准是工商银行红 #C7000B，按要求压暗一档；
+     压暗后与「严重 / 错误」用的亮红 #d03b3b 在明度上拉开，不会互相冒充。 */
+  --brand: #A80D15;
+  --brand-weak: #F4DADB;
+  --brand-hover: #C4141F;
 
   /* 分类色板（固定顺序，永不循环取色） */
   --series-1: #2a78d6; /* blue   —— 营销引擎 */
@@ -77,9 +78,9 @@
   --line-1: #2c2c2a;
   --line-2: #383835;
 
-  --brand: #3987e5;
-  --brand-weak: #104281;
-  --brand-hover: #5598e7;
+  --brand: #D9414C;
+  --brand-weak: #4B0D13;
+  --brand-hover: #E4636D;
 
   --series-1: #3987e5;
   --series-2: #d95926;
@@ -104,6 +105,19 @@
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
   --shadow-2: 0 2px 6px rgba(0, 0, 0, .55), 0 12px 32px rgba(0, 0, 0, .45);
+}
+
+/* 工小数（行内用数平台）：同一套外壳、另一套品牌色。
+   钢蓝＋更冷的灰，和工小策的红一眼分得开——演示时两个标签页并排不会看串。 */
+:root[data-app="shu"] {
+  --brand: #25628F;
+  --brand-weak: #DCE8F1;
+  --brand-hover: #2F79AF;
+}
+:root[data-app="shu"][data-theme="dark"] {
+  --brand: #5E9CC9;
+  --brand-weak: #123049;
+  --brand-hover: #7BB2D8;
 }
 
 /* 动效强度三档 */

@@ -1,4 +1,4 @@
-/* 智策 · 合规检查中心 */
+/* 工小策 · 合规检查中心 */
 import { useMemo } from 'react';
 import { Card, Table, Tag, Button, Row, Col, App as AntApp } from 'antd';
 import { useStore, store } from '../core/store.js';

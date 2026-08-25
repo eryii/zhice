@@ -1,4 +1,4 @@
-/* 智策 · 应用外壳
+/* 工小策 · 应用外壳
  * 固定顶栏 + 可折叠侧栏 + 独立滚动的内容区。
  * 外壳不随路由重建，所以切页时只有内容区在动——这是"系统"和"网页"的手感差别。
  */
@@ -52,7 +52,7 @@ export function AppShell() {
       on('store:save-failed', () => notification.error({
         key: 'save-failed',
         message: '本地存储写入失败',
-        description: '浏览器存储配额可能已满，本次改动未能落盘。建议到设置 → 数据湖清理演示数据，或改用较小的数据规模。',
+        description: '浏览器存储配额可能已满，本次改动未能落盘。建议到设置 → 演示与数据重置演示数据，或在工小数里用较小的数据规模重新造数。',
         duration: 0,
       })),
       on('repo:error', (d) => notification.warning({
@@ -175,7 +175,7 @@ export function AppShell() {
         />
         <Link to={role.home} className="brand">
           <Logo size={26} />
-          <span className="brand-name">智策</span>
+          <span className="brand-name">工小策</span>
           <span className="brand-sub">营销风控双擎智能体平台</span>
         </Link>
 

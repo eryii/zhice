@@ -1,4 +1,4 @@
-/* 智策 · 审计流水 */
+/* 工小策 · 审计流水 */
 import { useState } from 'react';
 import { Card, Table, Tag, Input, Select, Space, Button, App as AntApp } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';

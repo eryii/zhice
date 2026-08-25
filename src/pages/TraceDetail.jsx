@@ -1,4 +1,4 @@
-/* 智策 · 端到端 Trace（span 甘特 + 属性 + 事件） */
+/* 工小策 · 端到端 Trace（span 甘特 + 属性 + 事件） */
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Card, Tabs, Descriptions, Tag, Button, Table, Space, Result, Tooltip } from 'antd';

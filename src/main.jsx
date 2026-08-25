@@ -20,7 +20,6 @@ import OrderDetail from './pages/OrderDetail.jsx';
 import Customers from './pages/Customers.jsx';
 import Customer360 from './pages/Customer360.jsx';
 import SceneDetail from './pages/SceneDetail.jsx';
-import ModelsPage from './pages/Models.jsx';
 import Guardrails from './pages/Guardrails.jsx';
 import Scenes from './pages/Scenes.jsx';
 import Scheduler from './pages/Scheduler.jsx';
@@ -83,7 +82,6 @@ function Root() {
                 <Route path="/customers" element={<Customers />} />
                 <Route path="/customer/:id" element={<Customer360 />} />
                 <Route path="/scene/:code" element={<SceneDetail />} />
-                <Route path="/models" element={<ModelsPage />} />
                 <Route path="/guardrails" element={<Guardrails />} />
                 <Route path="/scenes" element={<Scenes />} />
                 <Route path="/scheduler" element={<Scheduler />} />
