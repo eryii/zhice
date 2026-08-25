@@ -27,37 +27,96 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const managerRole = (c) => (c && c.managerId ? c.managerId : null);
 
-/* ---------- 建议卡合成 ---------- */
+/* ---------- 建议卡合成 ----------
+ * 产品、话术、预估值与处置动作都是配置而不是分支：新增一个场景只在这两张表里加一行，
+ * buildAdvice 本身不需要改。表里没有的场景走兜底，向导现场新建的场景也照样有建议卡。
+ */
+const MK_PLAYBOOK = {
+  'MK-01': {
+    products: ['对公结算套餐（含网银）', '薪管家代发方案'],
+    first: { title: '3 日内上门拜访', priority: '高' },
+    script: '「恭喜公司落户高新区！园区里已有 12 家科技企业在用我行的结算+代发组合，开户当天网银即可用。我们把材料清单提前发您，上门一次办结，不耽误公司开业节奏。」',
+    prob: 0.58, value: 300,
+  },
+  'MK-02': {
+    products: ['供应链保理', '对公结算套餐（含网银）'],
+    first: { title: '5 日内联合核心企业上门', priority: '高' },
+    script: '「贵司与中核装备的应付账款我行已经可以确权，保理是基于中核的信用做的，不占用贵司自己的授信额度。开户和保理可以一次办完，90 天账期压住的资金当期就能周转出来——想约您和中核的财务本周做一次三方沟通。」',
+    prob: 0.66, value: 2560,
+  },
+  'MK-04': {
+    products: ['薪意卡（代发专属信用卡）', '安鑫理财 · 90 天'],
+    first: { title: '本周内通过企业微信触达', priority: '中' },
+    script: '「刘女士您好，您的工资卡可以直接申请一张薪意卡，代发客户免年费、当天出额度。另外这个月有一款 90 天的理财在售，1 万元起投，过往业绩不代表未来表现，您方便的话我把详情发您看看？」',
+    prob: 0.34, value: 12,
+  },
+  'MK-07': {
+    products: ['中期票据承销', '银团贷款安排'],
+    first: { title: '3 日内上门拜访', priority: '高' },
+    script: '「贵集团中票 11 月初到期，我们注意到当前利率窗口较发行时下行约 40BP。我行承销团队可以在两周内出具续发方案，且承销不占用贵集团在我行的信贷额度——想约您本周做一次 30 分钟的方案预沟通。」',
+    prob: 0.44, value: 15000,
+  },
+  'MK-09': {
+    products: ['项目贷续作 / 增额'],
+    first: { title: '提前 30 天提交续作方案', priority: '高' },
+    script: '「贵司这笔 9,000 万项目贷 10 月 15 日到期，36 期一次没逾期，我们内部已经按平续做了预审。考虑到近一年结算流水到了 2.4 亿，这次可以一并谈增额和重定价——提前一个月定下来，资金衔接上不会有空档。」',
+    prob: 0.72, value: 12000,
+  },
+  'MK-10': {
+    products: ['结算价格套餐 · 挽留档', '供应链保理'],
+    first: { title: '3 日内上门挽留走访', priority: '紧急' },
+    script: '「王总，我们看到最近贵司的结算量有些变化，想上门当面听听是不是我们哪里没跟上。您在我行的保理额度还有提额空间，结算价格也有可谈的档位——具体口径我先跟部门确认，见面时给您一个明确的说法。」',
+    prob: 0.41, value: 1850,
+  },
+};
+
+/* 风控侧处置动作。表里没有的场景按紧急度走通用动作。 */
+const RK_PLAYBOOK = {
+  'RK-03': [
+    { title: '暂缓受理星辰置业 2.4 亿增额申请，退回补充压降方案', owner: '信贷审查', priority: '紧急' },
+    { title: '5 个工作日内出具集团额度重排方案，优先压降低效占用', owner: '风控专员', priority: '高' },
+    { title: '将集团统一授信执行情况纳入月度监控台账', owner: '风控专员', priority: '中' },
+  ],
+  'RK-05': [
+    { title: '4 小时内暂停该笔贷款后续放款', owner: '信贷审查', priority: '紧急' },
+    { title: '3 个工作日内完成资金用途现场核查，取得受托支付凭证与合同单证', owner: '风控专员', priority: '紧急' },
+    { title: '核实为用途违规的，按合同约定启动提前收回程序', owner: '风控专员', priority: '高' },
+    { title: '同步排查借款人其他在途受托支付笔次', owner: '风控专员', priority: '中' },
+  ],
+  'RK-10': [
+    { title: '24 小时内移交反洗钱岗核查，是否报送由其决定', owner: '反洗钱岗', priority: '高' },
+    { title: '补充客户身份重新识别与贸易背景尽调材料', owner: '客户经理', priority: '高' },
+    { title: '尽调完成前对账户非柜面交易实施限额管控', owner: '运营主管', priority: '中' },
+  ],
+};
+
 function buildAdvice(scene, customer, analysis, script) {
   const high = ['红', '橙'].includes(script.level);
   if (scene.engine === 'mk') {
-    const prodMap = {
-      'MK-01': ['对公结算套餐（含网银）', '薪管家代发方案'],
-      'MK-07': ['中期票据承销', '银团贷款安排'],
-    };
-    const prods = prodMap[scene.code] || ['现金管理·天添利'];
+    const pb = MK_PLAYBOOK[scene.code] || {};
+    const prods = pb.products || ['现金管理·天添利'];
+    const first = pb.first || { title: '3 日内上门拜访', priority: '高' };
     return {
       actions: [
-        { title: '3 日内上门拜访', owner: '客户经理', priority: '高' },
+        { title: first.title, owner: '客户经理', priority: first.priority },
         { title: `推介产品：${prods.join('、')}`, owner: '客户经理', priority: '高' },
         { title: '拜访后 24h 内回填走访结论', owner: '客户经理', priority: '中' },
       ],
-      script: scene.code === 'MK-07'
-        ? '「贵集团中票 11 月初到期，我们注意到当前利率窗口较发行时下行约 40BP。我行承销团队可以在两周内出具续发方案，且承销不占用贵集团在我行的信贷额度——想约您本周做一次 30 分钟的方案预沟通。」'
-        : '「恭喜公司落户高新区！园区里已有 12 家科技企业在用我行的结算+代发组合，开户当天网银即可用。我们把材料清单提前发您，上门一次办结，不耽误公司开业节奏。」',
+      script: pb.script
+        || `「${customer ? customer.name : '客户'}命中「${scene.name}」信号，建议按「${scene.action}」当面沟通。」`,
       products: prods,
-      successProb: scene.code === 'MK-07' ? 0.44 : 0.58,
-      estValue: scene.code === 'MK-07' ? 15000 : 300,
+      successProb: pb.prob ?? 0.5,
+      estValue: pb.value ?? 300,
     };
   }
   return {
-    actions: high
+    actions: RK_PLAYBOOK[scene.code] || (high
       ? [
         { title: '4 小时内完成首轮风险排查并反馈', owner: '风控专员', priority: '紧急' },
         { title: '冻结新增用信，提交授信复审', owner: '信贷审查', priority: '高' },
         { title: '视排查结论决定是否启动资产保全', owner: '风控专员', priority: '高' },
       ]
-      : [{ title: '纳入观察名单，双周复查', owner: '风控专员', priority: '中' }],
+      : [{ title: '纳入观察名单，双周复查', owner: '风控专员', priority: '中' }]),
     script: null,
     successProb: null,
     estValue: null,
@@ -142,7 +201,7 @@ export async function run(sceneCode, opts = {}) {
     || { customer: null, level: '绿', title: `${scene.name} 信号命中`, detail: scene.signal },
   ));
 
-  // 接了数据湖就真的去信号事实表里领一条未消费的信号；
+  // 接了工小数就真的去它的信号事实表里领一条未消费的信号；
   // 领不到（或本地模式）才回落到内置剧本，保证断网也能演示。
   let script = fallback;
   let signalFromLake = null;
@@ -153,7 +212,7 @@ export async function run(sceneCode, opts = {}) {
       const picked = await claimSignal(sceneCode, target);
       if (picked) { script = picked; signalFromLake = picked; }
     } catch (e) {
-      console.warn('[engine] 数据湖取信号失败，回落到内置剧本', e);
+      console.warn('[engine] 从工小数取信号失败，回落到内置剧本', e);
     }
   }
 
@@ -241,7 +300,7 @@ export async function run(sceneCode, opts = {}) {
       const dropped = lvIdx >= 0 && minIdx >= 0 && lvIdx < minIdx;
       s.attrs = {
         命中信号: runRec.counts.signals,
-        信号来源: signalFromLake ? `数据湖 lake_signals · ${signalFromLake.source}` : '内置剧本',
+        信号来源: signalFromLake ? `工小数 lake_signals · ${signalFromLake.source}` : '内置剧本',
         去重合并: `同源 ${cfg(node, 'dedupHours')}h 窗口`,
         紧急度: `${script.level}级`,
         等级门槛: minLevel,

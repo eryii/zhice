@@ -24,7 +24,6 @@ import { FlowEditor } from '../components/FlowEditor.jsx';
 import { canEditScene, sceneOwnerName } from '../core/org.js';
 import { normalizeFlow, applyFlow, validateFlow } from '../core/flow.js';
 import { GroupedHBar } from '../components/Charts.jsx';
-import Models from './Models.jsx';
 import { FEATURE_CATALOG } from '../core/lake/features.js';
 import { ALL_MODELS, MODEL_KIND_LABEL } from '../core/lake/modelConfig.js';
 import { PageIcon, ActionIcon } from '../icons.jsx';
@@ -341,10 +340,9 @@ function FlowTab({ scene, skill, editable = true }) {
 /* ============================================================
  * Skill
  * ============================================================ */
-/* 取数员的特征与模型：本场景切片直接展示，全量目录用抽屉打开。
-   特征与模型是全平台资产，不是场景资产——不能把全局内容伪装成场景内容。 */
+/* 取数员的特征与模型：这里只展示本场景切片，全量目录在工小数。
+   特征与模型是工小数的资产，不是本场景、也不是本平台的资产——不能把外部资产伪装成自己的。 */
 function FeaturePanel({ scene }) {
-  const [open, setOpen] = useState(false);
   const remote = isRemote();
   const mine = ALL_MODELS.filter((m) => (m.scenes || []).includes(scene.code));
   // 三类模型的输入声明方式不同：评分卡是 items[].key，异常检测是 field，图模型是 edgeTypes
@@ -359,11 +357,15 @@ function FeaturePanel({ scene }) {
   return (
     <>
       <Card size="small" title="特征与模型" style={{ marginTop: 14 }}
-        extra={<Button size="small" onClick={() => setOpen(true)}>完整目录</Button>}
+        extra={(
+          <Button size="small" href="./platform.html#/models" target="_blank" rel="noreferrer">
+            在工小数查看
+          </Button>
+        )}
       >
         {!remote && (
           <Alert type="info" showIcon style={{ marginBottom: 10 }}
-            message="当前为本地数据源，特征与模型层未启用；接入数据湖后本场景的信号将由下列模型产出" />
+            message="当前为本地数据源，特征与模型层未启用；接入工小数后本场景的信号将由下列模型产出" />
         )}
         {mine.length === 0
           ? <EmptyState text="本场景的信号不来自模型，由规则或外部事件直接触发" hint={undefined} />
@@ -391,14 +393,11 @@ function FeaturePanel({ scene }) {
             </Descriptions>
           )}
         <div className="muted" style={{ fontSize: 11.5, marginTop: 10 }}>
-          本场景涉及 {mine.length} 个模型、{feats.length} 项输入；全平台共 {FEATURE_CATALOG.length} 个特征。
+          本场景涉及 {mine.length} 个模型、{feats.length} 项输入；工小数共登记 {FEATURE_CATALOG.length} 个特征。
           紫色为隐私计算（联邦）特征，仅返回分箱。
+          模型的训练与打分在工小数完成，本平台只读结果。
         </div>
       </Card>
-
-      <Drawer title="特征与模型 · 全平台" width={960} open={open} onClose={() => setOpen(false)}>
-        <Models embedded />
-      </Drawer>
     </>
   );
 }

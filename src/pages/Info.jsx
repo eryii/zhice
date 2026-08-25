@@ -19,7 +19,7 @@ import { RoleIcon, AgentIcon, PageIcon } from '../icons.jsx';
 
 const LOOP = [
   { no: 1, name: '感知', agent: 'filter', actor: null, surface: '无人值守 · cron',
-    what: '定时调度自数据湖读取模型线索，按分值降序领取，去重合并并初判紧急度。' },
+    what: '定时调度自工小数读取模型线索，按分值降序领取，去重合并并初判紧急度。' },
   { no: 2, name: '洞察', agent: 'collect', actor: null, surface: '无人值守',
     what: '查询客户信息 与关系图谱，汇集画像、敞口、担保圈与政策条文形成上下文。' },
   { no: 3, name: '研判', agent: 'analyze', actor: null, surface: '无人值守',
@@ -33,7 +33,7 @@ const LOOP = [
 ];
 
 const PIPELINE = [
-  { step: 1, title: '原始事实层', sub: '数据湖直接落表',
+  { step: 1, title: '原始事实层', sub: '工小数直接落表',
     items: ['lake_txn_daily 逐日流水', 'lake_repayment 还款记录', 'lake_collateral 押品估值',
       'lake_filings 工商司法', 'lake_news 舆情原文'],
     note: '不含线索判定结果' },
@@ -137,7 +137,12 @@ export default function Info() {
             写操作先落内存再按脏行 diff 批量提交。
           </Descriptions.Item>
           <Descriptions.Item label="core/lake/">
-            造数、特征工程与模型层。
+            特征目录与模型登记表——两个平台共用的声明。造数与打分的实现在工小数
+            （<code className="mono">platform/lake/</code>），不在本系统。
+          </Descriptions.Item>
+          <Descriptions.Item label="platform/">
+            工小数 · 行内数据湖与用数平台，独立入口
+            <code className="mono">platform.html</code>。本系统只读它的 lake_* 表。
           </Descriptions.Item>
           <Descriptions.Item label="shell / components / pages">
             界面层。不承载业务规则。
@@ -298,7 +303,7 @@ export default function Info() {
             每次人工动作写<Link to="/audit">审计流水</Link>。
           </Descriptions.Item>
           <Descriptions.Item label="离线可用">
-            本地模式不产生网络请求；接入数据湖后若领取不到线索，自动回落至内置剧本。
+            本地模式不产生网络请求；接入工小数后若领取不到线索，自动回落至内置剧本。
           </Descriptions.Item>
         </Descriptions>
       </Card>

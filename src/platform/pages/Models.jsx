@@ -1,25 +1,25 @@
-/* 工小策 · 特征与模型
+/* 工小数 · 特征与模型
  * 展示原始事实 → 特征 → 模型 → 线索的血缘，以及每条线索"为什么是它"。
+ * 这一层是本平台产出的，工小策只按分值领走线索，不参与打分。
  */
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Card, Table, Tag, Button, Row, Col, Statistic, Segmented, Progress,
   Descriptions, Drawer, Space, Alert, Empty, App as AntApp, Tooltip,
 } from 'antd';
 import { motion } from 'motion/react';
-import { useStore, store } from '../core/store.js';
-import { isRemote, fetchFeatures, fetchModels, fetchLeads } from '../core/db/repo.js';
-import { FEATURE_CATALOG } from '../core/lake/features.js';
-import { MODEL_KIND_LABEL } from '../core/lake/modelConfig.js';
-import { PageHeader, EmptyState, LevelTag } from '../components/Common.jsx';
-import { GroupedHBar } from '../components/Charts.jsx';
-import { useMotionPrefs } from '../shell/MotionProvider.jsx';
+import { fetchFeatures, fetchModels, fetchLeads, fetchLakeCustomers } from '../../core/db/repo.js';
+import { isConfigured } from '../../core/db/client.js';
+import { FEATURE_CATALOG } from '../../core/lake/features.js';
+import { MODEL_KIND_LABEL } from '../../core/lake/modelConfig.js';
+import { PageHeader, EmptyState, LevelTag } from '../../components/Common.jsx';
+import { GroupedHBar } from '../../components/Charts.jsx';
+import { useMotionPrefs } from '../../shell/MotionProvider.jsx';
 
 const KIND_COLOR = { scorecard: 'blue', anomaly: 'purple', graph: 'cyan' };
 
 export default function Models({ embedded = false }) {
-  const state = useStore();
   const nav = useNavigate();
   const { message } = AntApp.useApp();
   const { enabled } = useMotionPrefs();
@@ -28,19 +28,23 @@ export default function Models({ embedded = false }) {
   const [models, setModels] = useState([]);
   const [leads, setLeads] = useState([]);
   const [features, setFeatures] = useState([]);
+  const [custName, setCustName] = useState({}); // 客户号 → 名称，直接读湖表，不走内存 store
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState(null);
 
-  const remote = isRemote();
+  const remote = isConfigured();
 
   const load = useCallback(async () => {
-    if (!isRemote()) return;
+    if (!isConfigured()) return;
     setLoading(true);
     try {
-      const [m, l, f] = await Promise.all([fetchModels(), fetchLeads(200), fetchFeatures()]);
+      const [m, l, f, c] = await Promise.all([
+        fetchModels(), fetchLeads(200), fetchFeatures(), fetchLakeCustomers(),
+      ]);
       setModels(m);
       setLeads(l);
       setFeatures(f);
+      setCustName(Object.fromEntries(c.map((x) => [x.id, x.name])));
     } catch (e) {
       message.error(`读取失败：${e.message}`);
     } finally {
@@ -55,9 +59,9 @@ export default function Models({ embedded = false }) {
       <>
         <Card size="small">
           <EmptyState
-            text="本地模式不含特征与模型层"
-            hint="特征工程与模型打分依赖数据湖，请先在设置中连接 Supabase 并生成数据。"
-            action={<Button type="primary" onClick={() => nav('/settings?tab=lake')}>去连接数据湖</Button>}
+            text="尚未连库"
+            hint="特征与模型层要读 lake_features / lake_models / lake_signals，请先连接数据库并生成数据。"
+            action={<Button type="primary" onClick={() => nav('/lake')}>去造数与库表</Button>}
           />
         </Card>
       </>
@@ -217,10 +221,9 @@ export default function Models({ embedded = false }) {
                 title: '客户',
                 dataIndex: 'customer_id',
                 width: 150,
-                render: (id) => {
-                  const c = store.customer(id);
-                  return c ? <Link to={`/customer/${id}`}>{c.name}</Link> : <span className="mono">{id}</span>;
-                },
+                render: (id) => (custName[id]
+                  ? <span>{custName[id]}</span>
+                  : <span className="mono">{id}</span>),
               },
               { title: '线索', dataIndex: 'title', ellipsis: true },
               {
@@ -292,7 +295,7 @@ export default function Models({ embedded = false }) {
               </Descriptions.Item>
               <Descriptions.Item label="场景"><span className="mono">{detail.scene_code}</span></Descriptions.Item>
               <Descriptions.Item label="客户">
-                {(store.customer(detail.customer_id) || {}).name || detail.customer_id}
+                {custName[detail.customer_id] || detail.customer_id}
               </Descriptions.Item>
               <Descriptions.Item label="模型">
                 <span className="mono">{detail.model} v{detail.model_version}</span>

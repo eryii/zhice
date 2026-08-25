@@ -52,7 +52,7 @@ export function AppShell() {
       on('store:save-failed', () => notification.error({
         key: 'save-failed',
         message: '本地存储写入失败',
-        description: '浏览器存储配额可能已满，本次改动未能落盘。建议到设置 → 数据湖清理演示数据，或改用较小的数据规模。',
+        description: '浏览器存储配额可能已满，本次改动未能落盘。建议到设置 → 演示与数据重置演示数据，或在工小数里用较小的数据规模重新造数。',
         duration: 0,
       })),
       on('repo:error', (d) => notification.warning({

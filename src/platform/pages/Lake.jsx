@@ -1,33 +1,30 @@
-/* 工小策 · 设置 → 数据湖
- * 连接配置、建表引导、造数、拉取、行数统计、清理。
+/* 工小数 · 造数与库表
+ *
+ * 从工小策的「设置 → 数据湖」剥离过来：连接配置、建表引导、造数、行数统计。
+ * 这里只写 lake_* 表——app_* 是工小策自己的地盘，本平台不碰。
  */
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Card, Segmented, Input, Button, Space, Tag, Alert, Table, Descriptions,
-  Progress, App as AntApp, Row, Col, Select, InputNumber, Typography, Steps,
+  Card, Input, Button, Space, Tag, Alert, Table, Progress,
+  App as AntApp, Row, Col, Segmented, InputNumber, Typography, Steps,
 } from 'antd';
-import { useStore, store, restoreLocalLake } from '../../core/store.js';
 import {
   readConfig, writeConfig, clearConfig, isConfigured, ping, tableCounts,
 } from '../../core/db/client.js';
 import {
-  DATASOURCE, hydrate, writeLake, seedAppConfig, truncateLake, truncateApp,
-  signalBacklog, isRemote, writeFacts, writeFeatures, writeLeads, writeModels,
-  truncateFacts, appendLakeRows, fetchCustomerIds,
+  writeLake, truncateLake, writeFacts, writeFeatures, writeLeads, writeModels, truncateFacts,
 } from '../../core/db/repo.js';
-import { startSync, stopSync, flushNow, markAllShipped } from '../../core/db/sync.js';
-import { generateLake, LAKE_PRESETS } from '../../core/lake/generator.js';
-import { generateFacts } from '../../core/lake/facts.js';
-import LLMGenPanel from './LLMGen.jsx';
+import { generateLake, LAKE_PRESETS } from '../lake/generator.js';
+import { generateFacts } from '../lake/facts.js';
 import { buildFeatures } from '../../core/lake/features.js';
-import { runScoring } from '../../core/lake/pipeline.js';
+import { runScoring } from '../lake/pipeline.js';
 import { clock } from '../../core/clock.js';
+import { PageHeader } from '../../components/Common.jsx';
 import { ActionIcon } from '../../icons.jsx';
 
 const SCHEMA_HINT = 'supabase/schema.sql';
 
-export default function DataLake() {
-  const state = useStore();
+export default function Lake() {
   const { message, modal } = AntApp.useApp();
 
   const [conf, setConf] = useState(() => readConfig());
@@ -36,30 +33,25 @@ export default function DataLake() {
   const [status, setStatus] = useState(null); // {ok, ms, needsSchema, message}
   const [busy, setBusy] = useState(null);
   const [counts, setCounts] = useState(null);
-  const [backlog, setBacklog] = useState(null);
   const [progress, setProgress] = useState(null); // {label, done, total}
 
   const [preset, setPreset] = useState('medium');
   const [customers, setCustomers] = useState(LAKE_PRESETS.medium.customers);
   const [months, setMonths] = useState(LAKE_PRESETS.medium.months);
 
-  const source = state.settings.datasource;
   const configured = isConfigured();
 
   const refreshStats = useCallback(async () => {
     if (!isConfigured()) return;
     try {
       setCounts(await tableCounts());
-      setBacklog(await signalBacklog());
-    } catch (e) {
+    } catch {
       // 没建表时 v_table_counts 也不存在，交给连接检测去提示
       setCounts(null);
     }
   }, []);
 
-  useEffect(() => {
-    if (source === DATASOURCE.SUPABASE && configured) refreshStats();
-  }, [source, configured, refreshStats]);
+  useEffect(() => { if (configured) refreshStats(); }, [configured, refreshStats]);
 
   /* ---------- 连接 ---------- */
   const saveAndTest = async () => {
@@ -89,56 +81,20 @@ export default function DataLake() {
   const disconnect = () => {
     modal.confirm({
       title: '断开连接',
-      content: '清除本机保存的连接配置并切回本地模式，数据库内容不受影响。',
+      content: '清除本机保存的连接配置，数据库内容不受影响。',
       okText: '断开',
       cancelText: '取消',
       onOk: () => {
-        stopSync();
         clearConfig();
         setConf(readConfig());
         setUrl(''); setKey(''); setStatus(null); setCounts(null);
-        store.setSetting('datasource', DATASOURCE.LOCAL);
-        restoreLocalLake();
-        message.success('已断开，切回本地模式');
+        message.success('已断开');
       },
     });
   };
 
-  /* ---------- 数据源切换 ---------- */
-  const switchSource = async (v) => {
-    if (v === DATASOURCE.LOCAL) {
-      flushNow();
-      stopSync();
-      store.setSetting('datasource', v);
-      // 远程模式下湖数据不落盘，切回来要从种子重建，否则客户列表是空的
-      if (restoreLocalLake()) message.info('已切回本地模式，湖数据已从内置种子重建');
-      else message.info('已切回本地模式，数据读写限于本机');
-      return;
-    }
-    if (!isConfigured()) { message.error('请先填写并测试 Supabase 连接'); return; }
-    const r = await ping();
-    setStatus(r);
-    if (!r.ok) { message.error(r.message); return; }
-
-    setBusy('hydrate');
-    store.setSetting('datasource', v);
-    try {
-      const n = await hydrate((label) => setProgress({ label }));
-      markAllShipped();
-      startSync();
-      message.success(`已切到 Supabase：客户 ${n.lake_customers} · 工单 ${n.app_orders} · 推送 ${n.app_runs}`);
-      refreshStats();
-    } catch (e) {
-      store.setSetting('datasource', DATASOURCE.LOCAL);
-      restoreLocalLake();
-      message.error(`拉取失败：${e.message}`);
-    } finally {
-      setBusy(null); setProgress(null);
-    }
-  };
-
   /* ---------- 造数 ---------- */
-  const generate = async () => {
+  const generate = () => {
     modal.confirm({
       title: '生成数据湖',
       width: 520,
@@ -149,7 +105,7 @@ export default function DataLake() {
             （{months} 个月），依次执行特征工程与模型打分，覆盖写入 lake_* 全部表。
           </p>
           <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.8 }}>
-            平台侧工单与审计不受影响。生成过程为确定性，相同参数结果一致。
+            工小策侧的工单与审计（app_* 表）不受影响。生成过程为确定性，相同参数结果一致。
             <br />
             数据量较大，写入约需 30~60 秒。
           </p>
@@ -197,24 +153,16 @@ export default function DataLake() {
           await writeLeads(leads, prog);
           await writeModels(modelRuns, prog);
 
-          prog('同步平台配置');
-          await seedAppConfig(prog);
-
           const factRows = facts.txn.length + facts.repayment.length + facts.collateral.length
             + facts.filings.length + facts.news.length;
           message.success(
-            `数据湖已生成：客户 ${lake.customers.length} · 原始事实 ${factRows.toLocaleString()} 行 · 特征 ${featureRows.length} 户 · 模型线索 ${leads.length} 条`,
-            6,
+            `数据湖已生成：客户 ${lake.customers.length} · 原始事实 ${factRows.toLocaleString()} 行 · 特征 ${featureRows.length} 户 · 模型线索 ${leads.length} 条。`
+            + '工小策侧点「重新拉取」即可看到。',
+            8,
           );
-
-          if (source === DATASOURCE.SUPABASE) {
-            setProgress({ label: '重新拉取到本地' });
-            await hydrate((label) => setProgress({ label }));
-            markAllShipped();
-          }
           refreshStats();
         } catch (e) {
-          console.error('[datalake] 造数失败', e);
+          console.error('[工小数] 造数失败', e);
           message.error(e.message, 8);
         } finally {
           setBusy(null); setProgress(null);
@@ -223,33 +171,23 @@ export default function DataLake() {
     });
   };
 
-  const clearApp = () => {
+  const clearLake = () => {
     modal.confirm({
-      title: '清空平台侧业务数据',
-      content: '删除数据库中的工单、推送台账、收件箱、合规命中与审计流水，保留场景与 Skill 配置及数据湖。',
+      title: '清空数据湖',
+      content: '删除 lake_* 全部表的数据（客户、关系、原始事实、特征、线索、模型登记）。工小策侧的工单与审计不受影响。',
       okText: '清空',
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: async () => {
         setBusy('clear');
         try {
-          await truncateApp();
-          message.success('平台侧业务数据已清空');
+          await truncateFacts();
+          await truncateLake();
+          message.success('数据湖已清空');
           refreshStats();
         } catch (e) { message.error(e.message); } finally { setBusy(null); }
       },
     });
-  };
-
-  const pull = async () => {
-    setBusy('hydrate');
-    try {
-      flushNow();
-      const n = await hydrate((label) => setProgress({ label }));
-      markAllShipped();
-      message.success(`已重新拉取：工单 ${n.app_orders} · 推送 ${n.app_runs}`);
-      refreshStats();
-    } catch (e) { message.error(e.message); } finally { setBusy(null); setProgress(null); }
   };
 
   /* ---------- 渲染 ---------- */
@@ -257,33 +195,21 @@ export default function DataLake() {
     ? Object.entries(counts).map(([t, n]) => ({
       key: t,
       table: t,
-      layer: t.startsWith('lake_') ? '数据湖' : '平台',
+      layer: t.startsWith('lake_') ? '本平台' : '工小策',
       rows: n,
     }))
     : [];
 
   return (
-    <div>
-      <Card size="small" title="数据源" style={{ marginBottom: 14 }}>
-        <Space wrap align="center">
-          <Segmented
-            value={source}
-            onChange={switchSource}
-            disabled={!!busy}
-            options={[
-              { label: '本地（localStorage）', value: DATASOURCE.LOCAL },
-              { label: 'Supabase', value: DATASOURCE.SUPABASE, disabled: !configured },
-            ]}
-          />
-          {source === DATASOURCE.SUPABASE && isRemote() && <Tag color="green">已连接 · 读写走数据库</Tag>}
-          {source === DATASOURCE.LOCAL && <Tag>离线可用</Tag>}
-          {busy === 'hydrate' && <Tag color="processing">{progress?.label || '拉取中'}…</Tag>}
-        </Space>
-        <div className="muted" style={{ fontSize: 12.5, marginTop: 10, lineHeight: 1.7 }}>
-          本地模式不产生网络请求；Supabase 模式下客户与线索取自数据库，
-          工单、台账与审计写回数据库（约 1 秒防抖批量提交）。
-        </div>
-      </Card>
+    <>
+      <PageHeader
+        icon="models"
+        title="造数与库表"
+        desc="模拟行内数仓落表：确定性生成，固定种子，相同参数结果一致"
+        tags={configured
+          ? <Tag color="green">已连库</Tag>
+          : <Tag>未连库</Tag>}
+      />
 
       <Row gutter={[14, 14]}>
         <Col xs={24} lg={12}>
@@ -311,9 +237,7 @@ export default function DataLake() {
                 <Button danger disabled={!configured} onClick={disconnect}>断开</Button>
               </Space>
 
-              {conf.fromEnv && (
-                <Tag color="blue">当前使用 .env.local 中的配置</Tag>
-              )}
+              {conf.fromEnv && <Tag color="blue">当前使用 .env.local 中的配置</Tag>}
 
               {status && (
                 <Alert
@@ -349,10 +273,7 @@ export default function DataLake() {
         </Col>
 
         <Col xs={24} lg={12}>
-          <Card
-            size="small"
-            title="造数控制台"
-          >
+          <Card size="small" title="造数控制台">
             <Space direction="vertical" style={{ width: '100%' }} size={12}>
               <Segmented
                 block
@@ -386,11 +307,8 @@ export default function DataLake() {
                 >
                   生成并写入数据湖
                 </Button>
-                <Button disabled={!isRemote()} loading={busy === 'hydrate'} onClick={pull}>
-                  重新拉取
-                </Button>
-                <Button danger disabled={!configured} loading={busy === 'clear'} onClick={clearApp}>
-                  清空平台业务数据
+                <Button danger disabled={!configured} loading={busy === 'clear'} onClick={clearLake}>
+                  清空数据湖
                 </Button>
               </Space>
 
@@ -413,60 +331,39 @@ export default function DataLake() {
       </Row>
 
       {configured && (
-        <Row gutter={[14, 14]} style={{ marginTop: 14 }}>
-          <Col xs={24} lg={14}>
-            <Card
-              size="small"
-              title="库表行数"
-              extra={<Button size="small" onClick={refreshStats}>刷新</Button>}
-            >
-              <Table
-                size="small"
-                pagination={false}
-                dataSource={countRows}
-                locale={{ emptyText: '未连接或尚未建表' }}
-                columns={[
-                  {
-                    title: '层',
-                    dataIndex: 'layer',
-                    width: 84,
-                    render: (v) => <Tag color={v === '数据湖' ? 'cyan' : 'blue'}>{v}</Tag>,
-                  },
-                  { title: '表', dataIndex: 'table', render: (v) => <code className="mono">{v}</code> },
-                  {
-                    title: '行数',
-                    dataIndex: 'rows',
-                    align: 'right',
-                    width: 110,
-                    render: (v) => <span className="num" style={{ fontWeight: 600 }}>{v.toLocaleString()}</span>,
-                  },
-                ]}
-              />
-            </Card>
-          </Col>
-          <Col xs={24} lg={10}>
-            <Card size="small" title="未消费线索">
-              {backlog && Object.keys(backlog).length ? (
-                <Descriptions size="small" column={1} bordered>
-                  {Object.entries(backlog)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([scene, n]) => (
-                      <Descriptions.Item key={scene} label={<code className="mono">{scene}</code>}>
-                        <b className="num">{n}</b> 条
-                      </Descriptions.Item>
-                    ))}
-                </Descriptions>
-              ) : (
-                <div className="muted" style={{ fontSize: 12.5, padding: '12px 0' }}>
-                  {configured ? '暂无未消费线索，可重新执行造数作业' : '未连接'}
-                </div>
-              )}
-            </Card>
-          </Col>
-        </Row>
+        <Card
+          size="small"
+          title="库表行数"
+          style={{ marginTop: 14 }}
+          extra={<Button size="small" onClick={refreshStats}>刷新</Button>}
+        >
+          <Table
+            size="small"
+            pagination={false}
+            dataSource={countRows}
+            locale={{ emptyText: '未连接或尚未建表' }}
+            columns={[
+              {
+                title: '归属',
+                dataIndex: 'layer',
+                width: 96,
+                render: (v) => <Tag color={v === '本平台' ? 'cyan' : 'default'}>{v}</Tag>,
+              },
+              { title: '表', dataIndex: 'table', render: (v) => <code className="mono">{v}</code> },
+              {
+                title: '行数',
+                dataIndex: 'rows',
+                align: 'right',
+                width: 110,
+                render: (v) => <span className="num" style={{ fontWeight: 600 }}>{v.toLocaleString()}</span>,
+              },
+            ]}
+          />
+          <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            <code className="mono">app_*</code> 表由工小策读写，本平台只是同库共存，不做增删。
+          </div>
+        </Card>
       )}
-
-      <LLMGenPanel />
 
       <Card size="small" title="接入步骤" style={{ marginTop: 14 }}>
         <Steps
@@ -477,10 +374,10 @@ export default function DataLake() {
             { title: '建 Supabase 项目', description: '在 supabase.com 创建项目，免费额度即可满足' },
             { title: '执行建表脚本', description: <span>SQL Editor 里粘贴执行仓库根目录的 <code className="mono">supabase/schema.sql</code></span> },
             { title: '填连接配置', description: 'Project Settings → API 里复制 Project URL 与 publishable / anon key，填到上面' },
-            { title: '生成数据湖并切换数据源', description: '点「生成并写入数据湖」，然后把上方数据源切到 Supabase' },
+            { title: '生成数据湖', description: '点「生成并写入数据湖」，再到工小策的「设置 → 数据接入」把数据源切到本平台' },
           ]}
         />
       </Card>
-    </div>
+    </>
   );
 }

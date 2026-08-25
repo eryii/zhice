@@ -1,4 +1,4 @@
-/* 工小策 · 数据湖造数
+/* 工小数 · 数据湖造数
  *
  * 模拟行内数仓：批量生成客户主数据、关系图谱与信号事实表。
  * 生成是**确定性**的（固定种子的 LCG），所以同样的参数每次跑出同一批数据——
@@ -7,7 +7,7 @@
  * 剧本里要用到的几家关键客户（宏远建设、星辰控股、天顺纺织…）被固定写在
  * ANCHORS 里并优先落库，其余按分布随机生成，两者共用一张关系图。
  */
-import { ORGS as ORG_TABLE, USERS as USER_TABLE } from '../org.js';
+import { ORGS as ORG_TABLE, USERS as USER_TABLE } from '../../core/org.js';
 
 
 /* ---------- 确定性随机 ---------- */
@@ -113,6 +113,13 @@ const ANCHOR_SIGNALS = [
   { source: 'news', scene: 'RK-11', customer: null, level: '黄', title: '纺织行业出口订单指数连续三月下滑', detail: '海关数据显示纺织出口订单指数环比 -6.2%，辖内涉及纺织行业授信客户 1 户（天顺纺织），敞口 3900 万。' },
   { source: 'gov', scene: 'MK-01', customer: 'C030', level: '绿', title: '云启数智科技新注册（注册资本 2000 万），未在我行开户', detail: '注册于高新区，软件信息业，股东含上市公司参股；同批次另有绿谷生态农业。', payload: { batch: ['C030', 'C031'] } },
   { source: 'bond', scene: 'MK-07', customer: 'C010', level: '绿', title: '星辰控股 15 亿中期票据将于 90 天后到期', detail: '集团合并资产负债率 68.4%（越 65% 阈值），中票到期在即，存在再融资承销窗口。' },
+  { source: 'credit', scene: 'RK-03', customer: 'C010', level: '橙', title: '星辰集团已批授信 14.7 亿占统一授信额度 98%，在途申请将触发超限', detail: '集团四家成员户合计已批授信 14.7 亿、用信 11.5 亿；统一授信额度 15 亿。星辰置业 2.4 亿项目贷增额申请在途，批复后合计将达 17.1 亿，超限 2.1 亿。' },
+  { source: 'txn', scene: 'RK-05', customer: 'C012', level: '红', title: '星辰置业项目贷受托支付资金 5 日内回流关联方 6,200 万', detail: '2.4 亿项目贷受托支付至宏基建材 8,000 万后，T+3 至 T+5 经两层通道账户回流至关联方海川置地，回流 6,200 万，回流率 77.5%。' },
+  { source: 'txn', scene: 'RK-10', customer: 'C003', level: '橙', title: '恒信商贸账户近 30 日 41 笔快进快出，单笔金额贴近大额上报线', detail: '资金当日进当日出，单笔集中在 4.6~4.9 万元（大额上报线 5 万），对手方集中于 3 个异地省份共 9 个账户，未见对应贸易背景单证。' },
+  { source: 'graph', scene: 'MK-02', customer: 'C023', level: '绿', title: '中核装备新增应付对手方迅达精密机械，尚未在我行开户', detail: '核心企业中核装备近 60 日对迅达精密新增确权应付 3,200 万，账期 90 天；迅达精密为其一级供应商，合作 3 年，未在我行开户。' },
+  { source: 'payroll', scene: 'MK-04', customer: 'P001', level: '绿', title: '刘芳（中核装备代发户）代发入账 14 个月，零售产品渗透率为零', detail: '月均代发 1.8 万元，账户留存 AUM 3.2 万元；未持有我行信用卡 / 消费贷 / 理财，工资到账次日转出 78%。' },
+  { source: 'loan', scene: 'MK-09', customer: 'C022', level: '绿', title: '东部电力工程 9,000 万项目贷距到期 58 天，履约记录良好', detail: '存续项目贷 9,000 万，2026-10-15 到期；36 期还款零逾期，近一年结算流水 2.4 亿，授信剩余空间 6,000 万。' },
+  { source: 'txn', scene: 'MK-10', customer: 'C021', level: '黄', title: '精工液压近 14 日累计他行转出 1,850 万，触发资金搬家预警', detail: '日均余额由 2,100 万降至 780 万（-63%），转出集中于两家股份行同名账户；同期我行结算笔数环比下降 41%。' },
 ];
 
 /* 随机信号的模板：{场景 → 生成器} */
@@ -159,6 +166,51 @@ const SIGNAL_TEMPLATES = {
     detail: `资产负债率 ${(60 + Math.floor(r() * 15))}.${Math.floor(r() * 9)}%，越监控阈值。`,
     level: '绿',
   }),
+  'RK-03': (c, r) => {
+    const pct = 88 + Math.floor(r() * 14);
+    return {
+      source: 'credit',
+      title: `${c.name}所属集团已批授信占统一授信额度 ${pct}%`,
+      detail: `集团口径合计已批授信占额度 ${pct}%，剩余空间不足以承接在途申请。`,
+      level: pct > 100 ? '橙' : '黄',
+    };
+  },
+  'RK-05': (c, r) => {
+    const back = 40 + Math.floor(r() * 45);
+    return {
+      source: 'txn',
+      title: `${c.name}受托支付资金 ${3 + Math.floor(r() * 7)} 日内回流 ${back}%`,
+      detail: `放款资金经通道账户回流至借款人关联方，回流率 ${back}%，需核查实际用途。`,
+      level: back > 60 ? '红' : '橙',
+    };
+  },
+  'RK-10': (c, r) => ({
+    source: 'txn',
+    title: `${c.name}账户近 30 日 ${12 + Math.floor(r() * 40)} 笔快进快出`,
+    detail: `单笔金额贴近大额上报线，对手方分散于 ${2 + Math.floor(r() * 4)} 个异地省份，疑似拆分规避。`,
+    level: r() > 0.7 ? '橙' : '黄',
+  }),
+  'MK-02': (c, r) => ({
+    source: 'graph',
+    title: `${c.name}成为核心企业新增应付对手方`,
+    detail: `新增确权应付 ${(300 + Math.floor(r() * 4000))} 万元，账期 ${[60, 90, 120][Math.floor(r() * 3)]} 天，存在保理承接空间。`,
+    level: '绿',
+  }),
+  'MK-09': (c, r) => ({
+    source: 'loan',
+    title: `${c.name}存续贷款距到期 ${30 + Math.floor(r() * 30)} 天且履约良好`,
+    detail: `历史还款零逾期，授信剩余空间 ${(500 + Math.floor(r() * 6000))} 万元，具备续作与增额条件。`,
+    level: '绿',
+  }),
+  'MK-10': (c, r) => {
+    const drop = 30 + Math.floor(r() * 45);
+    return {
+      source: 'txn',
+      title: `${c.name}近 14 日日均余额下降 ${drop}%`,
+      detail: `资金持续净流出且结算笔数同步下降，疑似他行搬家。`,
+      level: drop > 55 ? '黄' : '绿',
+    };
+  },
 };
 
 const pick = (arr, r) => arr[Math.floor(r() * arr.length)];

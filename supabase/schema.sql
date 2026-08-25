@@ -55,7 +55,7 @@ create index if not exists idx_lake_relations_type on lake_relations (type);
 -- 信号事实表：平台「感知」这一步真正 SELECT 的地方
 create table if not exists lake_signals (
   id           text primary key,
-  source       text not null,              -- news / gov / collateral / loan / txn / bond
+  source       text not null,              -- news / gov / collateral / loan / txn / bond / credit / payroll
   scene_code   text not null,              -- 命中的场景，如 RK-01
   customer_id  text references lake_customers(id) on delete cascade,
   level        text not null default '绿', -- 红 / 橙 / 黄 / 绿

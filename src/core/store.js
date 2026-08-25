@@ -19,7 +19,7 @@ const listeners = new Set();
 
 /* ---------- 默认设置（全部集中在「设置」页管理） ---------- */
 /* 默认按生产形态跑：数据源走 Supabase、模型走真实端点。
-   只有数据本身是造的（数据湖 + 少量种子），机制一律真跑。
+   只有数据本身是造的（工小数造的湖数据 + 少量种子），机制一律真跑。
    本地模式与 mock 端口保留为可手动切换的降级选项，不再是默认。
 
    两处例外，原因是「还没有真实现」而不是「选择用 mock」：
@@ -62,7 +62,7 @@ function buildInitialState() {
 
   st.orders.push(
     {
-      id: oid(), scene: 'MK-01', engine: 'mk', customerId: 'C023',
+      id: oid(), scene: 'MK-02', engine: 'mk', customerId: 'C023',
       title: '迅达精密机械 · 新增供应链对手方开户拓展', level: '绿', status: 'DONE', assignee: 'liu', orgId: 'SB-GX',
       createdAt: now - 6 * D, slaDue: now - 3 * D, value: 500, prob: 0.62,
       aiSummary: '核心企业中核装备新增应付对手，建议携供应链保理方案上门',
@@ -105,6 +105,20 @@ function buildInitialState() {
       aiSummary: '还款来源恶化，建议启动押品查封预登记', result: '已完成现场核查，落实还款计划',
       timeline: tl([[now - 9 * D, 'AI 推送生成工单'], [now - 9 * D + 1 * H, '张明认领'], [now - 8 * D, '办结']]),
     },
+    {
+      id: oid(), scene: 'MK-09', engine: 'mk', customerId: 'C022',
+      title: '东部电力工程 · 9,000 万项目贷到期续作商机', level: '绿', status: 'NEW', assignee: 'zhang', orgId: 'SB-CD',
+      createdAt: now - 14 * H, slaDue: now + 58 * H, value: 12000, prob: 0.72,
+      aiSummary: '距到期 58 天、36 期零逾期，建议按平续 + 增额 3,000 万提前介入',
+      timeline: tl([[now - 14 * H, 'AI 推送生成工单']]),
+    },
+    {
+      id: oid(), scene: 'RK-10', engine: 'rk', customerId: 'C003',
+      title: '恒信商贸 · 账户可疑交易线索核查', level: '橙', status: 'WORKING', assignee: 'zhang', orgId: 'SB-CD',
+      createdAt: now - 30 * H, slaDue: now - 6 * H, escalated: 1,
+      aiSummary: '30 日内 41 笔快进快出、单笔贴近大额上报线，疑似拆分规避，已移交反洗钱岗',
+      timeline: tl([[now - 30 * H, 'AI 推送生成工单'], [now - 28 * H, '张明认领'], [now - 6 * H, 'SLA 超时，升级至支行行长 · 城东支行']]),
+    },
   );
 
   st.inbox.push(
@@ -116,7 +130,10 @@ function buildInitialState() {
 
   // 历史运行台账（驱动近 14 天趋势）。生成后统一按时间倒序，
   // 与引擎 unshift 新记录的方向保持一致，台账页拿到的就是有序数组。
-  const sceneCodes = ['RK-01', 'RK-07', 'RK-04', 'MK-01', 'MK-07', 'RK-09', 'RK-11'];
+  const sceneCodes = [
+    'RK-01', 'RK-07', 'RK-04', 'MK-01', 'MK-07', 'RK-09', 'RK-11',
+    'RK-03', 'RK-05', 'RK-10', 'MK-02', 'MK-04', 'MK-09', 'MK-10',
+  ];
   for (let d = 13; d >= 1; d--) {
     const n = 2 + ((d * 7) % 4);
     for (let i = 0; i < n; i++) {

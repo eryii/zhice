@@ -4,14 +4,33 @@
 
 银行科技部门培训结课作业。**React 18 + Ant Design 5 + Vite**，可选接 **Supabase**。
 本地模式下数据全在浏览器 localStorage，断网可完整演示；
-接上 Supabase 后客户与信号来自数据库，工单 / 台账 / 审计写回库。
+接上数据库后客户与信号来自 **工小数**，工单 / 台账 / 审计写回库。
+
+## 两个平台，一个仓库
+
+行内的数据湖与用数平台是**既有系统**，不是这个产品的一部分。
+所以造数、特征工程、模型打分被整体剥离出去，做成了独立的第二个前端：
+
+| 入口 | 系统 | 职责 | 主色 |
+| --- | --- | --- | --- |
+| `index.html` | **工小策** | 六智能体、工单、合规、调度、留痕 | 暗工行红 |
+| `platform.html` | **工小数** · 行内数据湖与用数平台 | 造数、原始事实、特征、模型、对外供数 | 钢蓝 |
+
+两者共用同一个 Supabase 库，但边界是硬的：
+
+- `lake_*` 归工小数。工小策**只读**，唯一的写是把领走的线索标记 `consumed = true`
+- `app_*` 归工小策。工小数不访问
+
+代码上同样分开：`src/platform/` 是工小数，`src/core/lake/` 只留两份**两边共用的声明**
+（特征目录、模型登记表），造数与打分的实现在 `src/platform/lake/`。
 
 ## 运行
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # 产物在 dist/，可直接拷到任意静态目录
+npm run dev      # 工小策 http://localhost:5173
+                 # 工小数   http://localhost:5173/platform.html
+npm run build    # 两个入口一起打进 dist/，可直接拷到任意静态目录
 npm run preview  # 预览构建产物
 ```
 
@@ -28,20 +47,25 @@ PRD 2.0 写的是「原生 JS，**无框架、无构建**，浏览器打开即�
 
 v3.0 原生版完整保留在 `legacy/`，随时可对照。
 
-## 数据源：本地 / Supabase 可切换
+## 数据源：本地 / 工小数 可切换
 
-**设置 → 数据湖** 里一键切换，两种模式都完整可用。
+工小策的 **设置 → 数据接入** 里一键切换，两种模式都完整可用。
+这一页只做消费方该做的事——连上去、切过去、拉下来、把自己的场景配置推上去；
+造数、跑模型、清湖的按钮一个都不在这里，在工小数。
 
 ### 两层数据，对应真实银行的职责边界
 
-| | 表 | 归属 | 平台权限 |
+| | 表 | 归属 | 工小策的权限 |
 | --- | --- | --- | --- |
-| **数据湖侧** | 原始事实 5 张 + `lake_features` + `lake_models` + `lake_signals` + `lake_customers` `lake_relations` | 行内数仓 | 只读 |
-| **平台侧** | `app_orders` `app_runs` `app_inbox` `app_audit` `app_guardrail_hits` `app_scenes` `app_skills` `app_evals` | 平台自身 | 读写 |
+| **工小数** | 原始事实 5 张 + `lake_features` + `lake_models` + `lake_signals` + `lake_customers` `lake_relations` | 行内数仓 | 只读（仅回写 `lake_signals.consumed`） |
+| **工小策** | `app_orders` `app_runs` `app_inbox` `app_audit` `app_guardrail_hits` `app_scenes` `app_skills` `app_evals` | 平台自身 | 读写 |
+
+这张表在工小数的**对外供数**页上也画了一份，演示时不用靠嘴解释。
 
 ## 数据加工链路：原始事实 → 特征 → 模型 → 线索
 
-数据湖给出的是原始事实，不含线索判定结果。线索由特征工程与模型打分产出。
+**以下整条链路都发生在工小数里**，工小策只在末端按分值领走线索。
+数据湖给出的是原始事实，不含线索判定结果；线索由特征工程与模型打分产出。
 
 ```
 lake_txn_daily     逐日流水（约 53,100 行 / 300 户 × 180 天）
@@ -64,7 +88,7 @@ lake_signals       线索候选，含 score / reason_codes / 特征快照
 - 日均余额环比 —— 流水表本期与上期对比
 - 放款到账天数 —— 用于剔除「放款造成的假上台阶」这一误报源
 
-### 三类模型（`src/core/lake/models.js`，均为实现而非占位）
+### 三类模型（`src/platform/lake/models.js`，均为实现而非占位）
 
 | 模型 | 方法 | 实测指标 |
 | --- | --- | --- |
@@ -106,14 +130,16 @@ reason code 由 `|WOE × 权重|` 排序直接得出。大模型的位置在其�
    - [`supabase/schema.sql`](supabase/schema.sql) —— 基础表、RLS 策略与授权
    - [`supabase/schema-v2-features.sql`](supabase/schema-v2-features.sql) —— 原始事实层、特征层、模型登记表
    - 若出现 `42501 permission denied`，执行 [`supabase/fix-grants.sql`](supabase/fix-grants.sql)
-3. Project Settings → API 复制 Project URL 与 publishable / anon key，
-   填入**设置 → 数据湖**（或复制 `.env.example` 为 `.env.local`）
-4. 执行「生成并写入数据湖」，再将数据源切换至 Supabase
+3. Project Settings → API 复制 Project URL 与 publishable / anon key
+   （或复制 `.env.example` 为 `.env.local`，两个平台都能读到）
+4. 打开**工小数**（`platform.html`）→ 造数与库表 → 填连接配置 → 「生成并写入数据湖」
+5. 回到**工小策** → 设置 → 数据接入 → 数据源切到「工小数（Supabase）」；
+   若是一个全新的空库，再点一次「推送平台配置」，把场景注册表与 Skill 写进 `app_*`
 
 > RLS 策略与表级 GRANT 是两层独立机制，二者缺一都会导致请求被拒。
 > `schema.sql` 已同时包含。
 
-### 造数控制台
+### 造数控制台（工小数 → 造数与库表）
 
 模拟行内数仓落表，**确定性生成**（固定种子，相同参数结果一致，演示可复现）。
 默认 300 家客户 / 6 个月：
@@ -127,7 +153,7 @@ reason code 由 `|WOE × 权重|` 排序直接得出。大模型的位置在其�
 
 不把页面改成异步。Supabase 是记录系统，内存 store 是工作集：
 
-- 切到 Supabase → 一次性全量水合进内存，页面照旧同步读，**既有代码零改动**
+- 切到工小数 → 一次性全量水合进内存，页面照旧同步读，**既有代码零改动**
 - 写操作先落内存（界面立刻响应），再按脏行 diff 防抖 ~1 秒批量 upsert
 - 推送失败只提示不回滚——演示中途断网也能继续跑完
 
@@ -168,34 +194,45 @@ docs/PRD.md              PRD v3.1
 supabase/schema.sql              基础建表脚本
 supabase/schema-v2-features.sql  原始事实层 / 特征层 / 模型登记表
 supabase/fix-grants.sql          表级授权补丁
-.env.example             Supabase 连接配置模板
+.env.example             数据库连接配置模板（两个平台共用）
+index.html               工小策入口
+platform.html            工小数入口
 legacy/                  v3 原生 JS 版本（存档对照用）
 src/
   core/                  ★ 数据与引擎层——不 import 任何 React，不碰 DOM
     seed.js              种子数据：角色 / 22 类场景 / Skill / 客户 / 关系图谱 / 剧本
     store.js             localStorage 状态 + useSyncExternalStore 桥接
     ports.js             ★ 三个端口：invokeModel / graphQuery / deliver
-    db/client.js         Supabase 连接与连通性检测
+    db/client.js         Supabase 连接与连通性检测（两个平台共用）
     db/repo.js           ★ 第四个端口：数据源（行 ↔ 领域对象映射、水合、写回、领信号）
     db/sync.js           脏行 diff + 防抖批量写回
     db/boot.js           启动时恢复数据源，失败静默回落本地
-    lake/generator.js    客户与关系图谱造数（确定性）
-    lake/facts.js        原始事实层造数（流水 / 还款 / 押品 / 工商 / 舆情）
-    lake/features.js     特征工程 + 特征清单与血缘
-    lake/models.js       评分卡 / 异常检测 / 图传导 / KS·AUC 评估
-    lake/modelConfig.js  模型登记：分箱、WOE、权重、阈值
-    lake/pipeline.js     打分作业编排
+    lake/features.js     特征目录与血缘 + buildFeatures()   ┐ 两边共用的声明，
+    lake/modelConfig.js  模型登记：分箱、WOE、权重、阈值      ┘ 实现在 platform/lake/
     engine.js            ★ 智能体小组编排、合规检查、Trace、联动
     clock.js             虚拟时钟（可加速 / 时间旅行）
     bus.js               事件总线
     format.js            格式化与脱敏
   shell/                 应用外壳：布局、导航、权限守卫、命令面板、动效强度
     nav.js               导航元数据 + 页面级授权判定
-  components/            图表、关系图谱、编排流水线、工单表格等
+  components/            图表、关系图谱、编排流水线、工单表格、模型接入配置
   icons.jsx              图标登记表（页面 / 智能体 / 渠道 / 角色 / 动作）
-  pages/                 22 个路由页面（含流程闭环、手机待办、特征与模型）
-  styles/global.css      设计令牌（浅 / 深两套）与自有组件样式
-  theme.js               令牌 → antd 主题映射
+  pages/                 工小策的路由页面
+  platform/              ★ 工小数——独立入口 platform.html，另一套品牌色
+    main.jsx             入口与路由
+    PlatformShell.jsx    外壳（顶栏、侧栏、跳回工小策）
+    Logo.jsx             标识：数据库柱体，与工小策的双弧刻意不同形
+    lake/generator.js    客户与关系图谱造数（确定性）
+    lake/facts.js        原始事实层造数（流水 / 还款 / 押品 / 工商 / 舆情）
+    lake/models.js       评分卡 / 异常检测 / 图传导 / KS·AUC 评估
+    lake/pipeline.js     打分作业编排
+    lake/llmgen.js       LLM 造数：schema 约束 + 逐行校验
+    pages/Lake.jsx       造数与库表
+    pages/LLMGen.jsx     LLM 造数
+    pages/Models.jsx     特征与模型
+    pages/Supply.jsx     对外供数：消费方、线索存量、表归属
+  styles/global.css      设计令牌（浅 / 深两套 × 两个平台）与自有组件样式
+  theme.js               令牌 → antd 主题映射（两套品牌主色）
 ```
 
 ## 三条技术约束的落点
@@ -211,6 +248,7 @@ src/
 ## 演示主线（10 分钟）
 
 演示相关的一切都收在**设置**里，业务界面上没有任何演示脚手架。
+两个平台各开一个标签页：红的是工小策，蓝的是工小数。
 
 0. **流程闭环**：先讲清楚六步闭环上谁在哪个触点做什么、页面授权矩阵长什么样
 1. **驾驶舱**：切「支行行长」，看营销 / 风控双引擎指标与趋势
@@ -222,10 +260,13 @@ src/
 6. **Skill 治理**：rk01 从 v2.1.0 回滚到 v2.0.0 → 画布重跑 →
    新 Trace 里版本号变了、输出没了依据引用、「依据可溯」检查命中
 7. **评测中心**：跑 v2.1.0 vs v2.0.0 回归对比；工单里点过「无用」的反馈已自动存为评测用例
-8. **场景中心**：4 步向导现场新增 MK-06 并立即执行——零代码扩展
+8. **场景中心**：16 类已实现场景铺满两条线的全部阶段；4 步向导现场新增 MK-06
+   并立即执行——零代码扩展
 9. 切「合规审查」→ **合规检查中心**：命中明细、审计导出
 10. 切「客户经理」→ 菜单只剩四项，落地页变成待办；进 **手机待办** 看一线那块屏
 11. 回驾驶舱看指标变化；任何失误 → **设置 → 演示与数据 → 一键重置**
+12. 切到**工小数**那个标签页：特征与模型页讲清楚线索是怎么算出来的，
+    对外供数页讲清楚两个系统的表归属与只读边界
 
 按 <kbd>⌘K</kbd> 可以直接搜到任意页面、客户、工单、场景与 Skill。
 
@@ -243,4 +284,8 @@ src/
 - **动效可调**：设置 → 外观 → 动效强度（关 / 克制 / 标准），且始终尊重系统的
   `prefers-reduced-motion`
 - **配色可验证**：图表分类色取自经过 CVD 色觉、对比度与明度带校验的调色板，
-  浅深两套是各自选定的步进值而非简单反色
+  浅深两套是各自选定的步进值而非简单反色。品牌主色另起一套：工小策是压暗一档的
+  工行红（`#A80D15`，与「严重/错误」的亮红 `#d03b3b` 在明度上拉开），工小数是钢蓝
+  （`#25628F`）——两个标签页并排不会看串
+- **两个平台**：数据湖与用数平台被整体剥离成工小数，`lake_*` 与 `app_*` 的归属写在
+  工小数的「对外供数」页上，不靠讲解维持
