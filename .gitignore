@@ -4,3 +4,8 @@ dist
 *.local
 .env
 .env.local
+.vercel
+
+# 演示录制产物（视频、演示专用构建、配音）
+demo/out
+demo/.tts.env
