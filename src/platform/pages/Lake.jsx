@@ -18,7 +18,6 @@ import { generateLake, LAKE_PRESETS } from '../lake/generator.js';
 import { generateFacts } from '../lake/facts.js';
 import { buildFeatures } from '../../core/lake/features.js';
 import { runScoring } from '../lake/pipeline.js';
-import { clock } from '../../core/clock.js';
 import { PageHeader } from '../../components/Common.jsx';
 import { ActionIcon } from '../../icons.jsx';
 
@@ -116,7 +115,7 @@ export default function Lake() {
       onOk: async () => {
         setBusy('generate');
         try {
-          const now = clock.now();
+          const now = Date.now();
           const prog = (label, done, total) => setProgress({ label, done, total });
 
           /* 1. 客户与关系 */

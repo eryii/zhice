@@ -12,14 +12,13 @@ import {
 } from '@ant-design/icons';
 import { useStore, store } from '../core/store.js';
 import { ROLES, SCOPE_LABEL } from '../core/seed.js';
-import { clock } from '../core/clock.js';
 import { on } from '../core/bus.js';
 import { fmtAgo } from '../core/format.js';
 import { checkEscalation } from '../core/engine.js';
 import { visibleGroups, findNavItem, canAccess, DETAIL_LABEL, DETAIL_PARENT } from './nav.js';
 import { CommandPalette } from './CommandPalette.jsx';
 import { useMotionPrefs, pageVariants } from './MotionProvider.jsx';
-import { PageIcon, RoleIcon, ActionIcon } from '../icons.jsx';
+import { PageIcon, RoleIcon } from '../icons.jsx';
 import { Logo } from '../components/Logo.jsx';
 
 export function AppShell() {
@@ -107,10 +106,9 @@ export function AppShell() {
     return () => offs.forEach((f) => f());
   }, [notification, message]);
 
+  // SLA 超时升级巡检。阶段二会挪到服务端定时任务，届时这里只负责收推送。
   useEffect(() => {
-    const t = setInterval(() => {
-      if (clock.speed() > 1) checkEscalation();
-    }, 4000);
+    const t = setInterval(checkEscalation, 60e3);
     return () => clearInterval(t);
   }, []);
 
@@ -160,9 +158,6 @@ export function AppShell() {
   );
 
   const crumbs = buildCrumbs(location.pathname);
-  const speed = clock.speed();
-  const drift = clock.drift();
-  const clockAbnormal = speed !== 1 || Math.abs(drift) > 60e3;
 
   return (
     <div className="app-shell">
@@ -189,15 +184,6 @@ export function AppShell() {
         />
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-          {clockAbnormal && (
-            <Tooltip title="虚拟时钟已偏离真实时间——SLA 倒计时与超时升级都按它走。可在设置 → 演示与数据中复位。">
-              <span className="demo-badge" onClick={() => nav('/settings?tab=demo')} style={{ cursor: 'pointer' }}>
-                <ActionIcon name="fastforward" />
-                {speed !== 1 ? `${speed}× 加速` : '时间旅行中'}
-              </span>
-            </Tooltip>
-          )}
-
           <Tooltip title="全局搜索 ⌘K">
             <Button type="text" icon={<SearchOutlined />} onClick={() => setCmdkOpen(true)} />
           </Tooltip>

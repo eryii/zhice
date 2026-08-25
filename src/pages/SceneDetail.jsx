@@ -14,7 +14,6 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { useStore, store, SKILL_LIFECYCLE } from '../core/store.js';
 import { AGENTS, SCENARIO_SCRIPTS, KNOWLEDGE } from '../core/seed.js';
-import { clock } from '../core/clock.js';
 import { on } from '../core/bus.js';
 import { run, confirmPending, preview } from '../core/engine.js';
 import { isRemote } from '../core/db/repo.js';
@@ -51,7 +50,7 @@ function nextRuns(cron, n) {
   if (!cron) return [];
   const parts = cron.split(' ');
   const out = [];
-  let t = new Date(clock.now());
+  let t = new Date(Date.now());
   const stepHours = /^\*\/(\d+)$/.exec(parts[1]);
   for (let i = 0; i < 96 && out.length < n; i++) {
     t = new Date(t.getTime() + 3600e3);
@@ -500,7 +499,7 @@ function SkillPanel({ scene, skill, editable = true }) {
     }
     skill.versions.push({
       version: name, status: 'draft', owner: store.role().name,
-      updated: fmtDate(clock.now()), prompt: editing,
+      updated: fmtDate(Date.now()), prompt: editing,
       note: `基于 v${current} 派生`, score: {},
     });
     store.audit(store.role().name, 'Skill 新建版本', `${skill.id} v${name}（基于 v${current}）`);
@@ -647,7 +646,7 @@ function SkillPanel({ scene, skill, editable = true }) {
               disabled={!dirty || !editable}
               onClick={() => {
                 ver.prompt = promptText;
-                ver.updated = fmtDate(clock.now());
+                ver.updated = fmtDate(Date.now());
                 store.audit(store.role().name, 'Skill 提示词修改', `${skill.id} v${current}`);
                 store.save();
                 setPromptText(null);
@@ -743,9 +742,8 @@ function CronTab({ scene, editable = true }) {
   const [, tick] = useState(0);
 
   useEffect(() => {
-    const t = setInterval(() => tick((v) => v + 1), 1000);
-    const off = on('clock:change', () => tick((v) => v + 1));
-    return () => { clearInterval(t); off(); };
+    const t = setInterval(() => tick((v) => v + 1), 30e3);
+    return () => clearInterval(t);
   }, []);
 
   const list = nextRuns(scene.cron, 5);
@@ -782,7 +780,7 @@ function CronTab({ scene, editable = true }) {
         </Card>
       </Col>
       <Col xs={24} lg={10}>
-        <Card size="small" title="下 5 次执行" extra={<span className="mono muted">{fmtTime(clock.now())}</span>}>
+        <Card size="small" title="下 5 次执行" extra={<span className="mono muted">{fmtTime(Date.now())}</span>}>
           {list.length
             ? list.map((t) => (
               <div key={t} className="mono" style={{ fontSize: 12.5, padding: '4px 0', borderBottom: '1px dashed var(--line-1)' }}>

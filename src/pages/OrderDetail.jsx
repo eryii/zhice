@@ -7,7 +7,6 @@ import {
 } from 'antd';
 import { motion } from 'motion/react';
 import { useStore, store } from '../core/store.js';
-import { clock } from '../core/clock.js';
 import { fmtTime, fmtAgo, fmtMoney, fmtCountdown } from '../core/format.js';
 import { deliver } from '../core/ports.js';
 import { uid } from '../core/bus.js';
@@ -51,7 +50,7 @@ export default function OrderDetail() {
   const sla = o.slaDue && ACTIVE.includes(o.status) ? fmtCountdown(o.slaDue) : null;
 
   /* ---------- 动作 ---------- */
-  const push = (text) => o.timeline.push({ time: clock.now(), text });
+  const push = (text) => o.timeline.push({ time: Date.now(), text });
 
   const feedback = (kind) => {
     o.feedback = kind;

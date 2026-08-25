@@ -3,7 +3,6 @@ import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Button, Space, Tag } from 'antd';
 import { useStore, store } from '../core/store.js';
-import { clock } from '../core/clock.js';
 import { PageHeader } from '../components/Common.jsx';
 import { OrderTable } from '../components/OrderTable.jsx';
 
@@ -25,7 +24,7 @@ export default function Risk() {
     });
   }, [state, stage]);
 
-  const overdue = orders.filter((o) => ACTIVE.includes(o.status) && o.slaDue < clock.now()).length;
+  const overdue = orders.filter((o) => ACTIVE.includes(o.status) && o.slaDue < Date.now()).length;
 
   return (
     <>

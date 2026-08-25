@@ -7,7 +7,6 @@
  */
 import { useSyncExternalStore } from 'react';
 import * as SEED from './seed.js';
-import { clock } from './clock.js';
 import { emit, uid } from './bus.js';
 import { visible, profile, sceneOwner } from './org.js';
 
@@ -281,7 +280,6 @@ export const store = {
     localStorage.removeItem(KEY);
     state = buildInitialState();
     state.settings = keepSettings; // 重置演示数据不该把用户的主题/动效偏好也抹掉
-    clock.reset();
     save();
     emit('state:reset');
   },
@@ -335,7 +333,7 @@ export const store = {
   },
 
   audit(who, action, detail) {
-    const entry = { time: clock.now(), who, action, detail };
+    const entry = { time: Date.now(), who, action, detail };
     state.audit.unshift(entry);
     save();
     emit('audit:new', entry);

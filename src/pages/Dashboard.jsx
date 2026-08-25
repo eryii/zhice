@@ -5,7 +5,6 @@ import { Card, Segmented, Table, Button, Row, Col } from 'antd';
 import { motion } from 'motion/react';
 import { useStore, store } from '../core/store.js';
 import { SCOPE_LABEL } from '../core/seed.js';
-import { clock } from '../core/clock.js';
 import { fmtMoney, fmtTime, sum } from '../core/format.js';
 import { PageHeader, StatTile, EmptyState } from '../components/Common.jsx';
 import { LineChart, BarChart } from '../components/Charts.jsx';
@@ -18,14 +17,14 @@ const ACTIVE = ['NEW', 'WORKING', 'ESCALATED'];
 function dayLabels(n) {
   const out = [];
   for (let d = n - 1; d >= 0; d--) {
-    const t = new Date(clock.now() - d * 86400e3);
+    const t = new Date(Date.now() - d * 86400e3);
     out.push(`${t.getMonth() + 1}/${t.getDate()}`);
   }
   return out;
 }
 
 function dailyCounts(items, n, key = 'time') {
-  const now = clock.now();
+  const now = Date.now();
   const arr = new Array(n).fill(0);
   items.forEach((it) => {
     const d = Math.floor((now - it[key]) / 86400e3);
@@ -56,7 +55,7 @@ export default function Dashboard() {
       mkValue: sum(mk.map((o) => o.value || 0)),
       rkActive: rk.filter((o) => ACTIVE.includes(o.status)).length,
       rkRate: rk.length ? Math.round((rkDone / rk.length) * 100) : 0,
-      rkOverdue: rk.filter((o) => ACTIVE.includes(o.status) && o.slaDue < clock.now()).length,
+      rkOverdue: rk.filter((o) => ACTIVE.includes(o.status) && o.slaDue < Date.now()).length,
       adoptRate: Math.min(100, Math.round(
         ((adopted + state.feedbackStats.useful)
           / Math.max(orders.length + state.feedbackStats.useful + state.feedbackStats.useless, 1)) * 100,
@@ -141,7 +140,7 @@ export default function Dashboard() {
       <PageHeader
         icon="dashboard"
         title="驾驶舱"
-        desc={`数据范围${SCOPE_LABEL[role.scope]} · 截至 ${fmtTime(clock.now())}`}
+        desc={`数据范围${SCOPE_LABEL[role.scope]} · 截至 ${fmtTime(Date.now())}`}
         extra={<Button icon={<ActionIcon name="demo" />} onClick={() => nav('/settings?tab=demo')}>演示控制台</Button>}
       />
 

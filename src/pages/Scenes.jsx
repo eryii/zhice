@@ -7,7 +7,6 @@ import {
 } from 'antd';
 import { useStore, store } from '../core/store.js';
 import { AGENTS } from '../core/seed.js';
-import { clock } from '../core/clock.js';
 import { fmtDate } from '../core/format.js';
 import { run } from '../core/engine.js';
 import { NODE_TYPES } from '../core/flow.js';
@@ -176,7 +175,7 @@ function SceneWizard({ open, onClose, onCreated }) {
     Object.assign(scene, {
       owner: ownerForNew(me.userId, line),   // 谁建的归谁管，与条线无关
       createdBy: me.userId,
-      createdAt: clock.now(),
+      createdAt: Date.now(),
       name: data.name,
       signal: data.signal,
       action: data.action,
@@ -203,7 +202,7 @@ function SceneWizard({ open, onClose, onCreated }) {
           version: '1.0.0',
           status: 'active',
           owner: store.role().name,
-          updated: fmtDate(clock.now()),
+          updated: fmtDate(Date.now()),
           prompt: `你是${data.name}场景顾问。根据信号「${data.signal}」判断客户需求，匹配「${data.action}」类产品，生成跟进建议与话术。禁止承诺收益。`,
           note: '向导创建',
           score: {},

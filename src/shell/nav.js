@@ -40,7 +40,7 @@ export const NAV_GROUPS = [
     title: '运营',
     items: [
       { path: '/scenes', icon: 'scenes', label: '场景中心', desc: '22 类场景树与零代码新增向导' },
-      { path: '/scheduler', icon: 'scheduler', label: '调度中心', desc: '每场景一条 cron 与虚拟时钟' },
+      { path: '/scheduler', icon: 'scheduler', label: '调度中心', desc: '每场景一条 cron 预告与手动触发' },
       { path: '/guardrails', icon: 'guardrails', label: '合规检查', desc: '规则、命中明细与趋势' },
     ],
   },

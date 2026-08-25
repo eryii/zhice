@@ -1,6 +1,6 @@
 /* 工小策 · 设置
  *
- * 所有"这是个演示"的东西都收在这里：剧本造数、时间旅行、一键重置、mock 端口开关。
+ * 所有"这是个演示"的东西都收在这里：剧本造数、一键重置、mock 端口开关。
  * 主导航和工作页面上不再有任何演示脚手架——业务界面看起来就是业务系统。
  *
  * 「数据接入」只管连上工小数并把数据拉下来；造数、特征、模型在工小数那边，不在这里。
@@ -12,10 +12,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useStore, store, DEFAULT_SETTINGS } from '../core/store.js';
 import { ROLES, ROLE_NAV, SCOPE_LABEL } from '../core/seed.js';
 import { PORT_META, CHANNELS } from '../core/ports.js';
-import { clock } from '../core/clock.js';
-import { on } from '../core/bus.js';
-import { run, checkEscalation } from '../core/engine.js';
-import { fmtClock, fmtTime } from '../core/format.js';
+import { run } from '../core/engine.js';
+import { fmtClock } from '../core/format.js';
 import { ALL_ITEMS } from '../shell/nav.js';
 import { PageHeader } from '../components/Common.jsx';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
@@ -211,9 +209,6 @@ function DemoConsole() {
     });
   };
 
-  const speed = clock.speed();
-  const drift = clock.drift();
-
   return (
     <div>
       <Alert
@@ -293,37 +288,6 @@ function DemoConsole() {
                 ))}
               </div>
             )}
-          </Card>
-
-          <Card size="small" title="虚拟时钟" style={{ marginTop: 14 }}>
-            <Descriptions size="small" column={1} colon={false}>
-              <Descriptions.Item label="当前虚拟时间">
-                <span className="mono" style={{ fontWeight: 600 }}>{fmtTime(clock.now())}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="倍率">
-                <span className="mono">{speed}×</span>
-                {speed !== 1 && <Tag color="gold" style={{ marginLeft: 6 }}>加速中</Tag>}
-              </Descriptions.Item>
-              <Descriptions.Item label="偏移">
-                <span className="mono">
-                  {Math.abs(drift) < 60e3 ? '与真实时间同步' : `${(drift / 3600e3).toFixed(1)} 小时`}
-                </span>
-              </Descriptions.Item>
-            </Descriptions>
-            <Space wrap style={{ marginTop: 10 }}>
-              <Button size="small" icon={<ActionIcon name="fastforward" />} onClick={() => {
-                clock.jump(4 * 3600e3);
-                const n = checkEscalation();
-                message.info(`已拨快 4 小时${n ? `，${n} 条工单超时升级` : ''}`);
-              }}>
-                拨快 4 小时
-              </Button>
-              <Button size="small" icon={<ActionIcon name="fastforward" />} onClick={() => { clock.setSpeed(3600); message.info('时钟 3600×'); }}>
-                3600×
-              </Button>
-              <Button size="small" onClick={() => { clock.reset(); message.info('时钟已复位'); }}>复位</Button>
-              <Link to="/scheduler"><Button size="small" type="link">调度中心 →</Button></Link>
-            </Space>
           </Card>
 
           <Card size="small" title="数据" style={{ marginTop: 14 }}>

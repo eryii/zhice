@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { Card, Segmented, Button, App as AntApp, Tag } from 'antd';
 import { motion, AnimatePresence } from 'motion/react';
 import { useStore, store } from '../core/store.js';
-import { clock } from '../core/clock.js';
 import { fmtMoney } from '../core/format.js';
 import { PageHeader, EmptyState } from '../components/Common.jsx';
 import { OrderTable } from '../components/OrderTable.jsx';
@@ -29,7 +28,7 @@ export default function Marketing() {
   const claim = (o, e) => {
     e.stopPropagation();
     o.status = 'WORKING';
-    o.timeline.push({ time: clock.now(), text: `${store.role().name} 认领工单` });
+    o.timeline.push({ time: Date.now(), text: `${store.role().name} 认领工单` });
     store.audit(store.role().name, '认领工单', o.id);
     message.success(`已认领 ${o.id}`);
   };

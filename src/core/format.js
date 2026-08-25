@@ -1,5 +1,4 @@
 /* 工小策 · 格式化与脱敏 */
-import { clock } from './clock.js';
 
 const p2 = (n) => String(n).padStart(2, '0');
 
@@ -19,7 +18,7 @@ export const fmtClock = (ts) => {
 };
 
 export const fmtAgo = (ts) => {
-  const diff = clock.now() - ts;
+  const diff = Date.now() - ts;
   if (diff < 60e3) return '刚刚';
   if (diff < 3600e3) return `${Math.floor(diff / 60e3)} 分钟前`;
   if (diff < 86400e3) return `${Math.floor(diff / 3600e3)} 小时前`;
@@ -40,7 +39,7 @@ export const fmtMoney = (wan) => {
 };
 
 export const fmtCountdown = (dueTs) => {
-  const diff = dueTs - clock.now();
+  const diff = dueTs - Date.now();
   const abs = Math.abs(diff);
   const h = Math.floor(abs / 3600e3);
   const m = Math.floor((abs % 3600e3) / 60e3);

@@ -1,20 +1,19 @@
-/* 工小策 · 调度中心（cron + 虚拟时钟） */
+/* 工小策 · 调度中心（cron 预告 + 手动触发）
+ * 真正的定时执行在服务端常驻调度里，这一页只做预告、手动触发与状态查看。
+ */
 import { useState, useEffect } from 'react';
-import { Card, Table, Button, Space, Tag, App as AntApp } from 'antd';
-import { useStore, store } from '../core/store.js';
-import { clock } from '../core/clock.js';
-import { on } from '../core/bus.js';
-import { fmtTime, fmtClock } from '../core/format.js';
-import { run, checkEscalation } from '../core/engine.js';
+import { Card, Table, Button, Tag, App as AntApp } from 'antd';
+import { useStore } from '../core/store.js';
+import { fmtTime } from '../core/format.js';
+import { run } from '../core/engine.js';
 import { PageHeader } from '../components/Common.jsx';
-import { ActionIcon } from '../icons.jsx';
 
 // 极简 cron 预览：支持 "m h * * dow" 与按小时步进的 "m */k * * *"
 function nextRuns(cron, n) {
   if (!cron) return [];
   const parts = cron.split(' ');
   const out = [];
-  let t = new Date(clock.now());
+  let t = new Date(Date.now());
   const stepHours = /^\*\/(\d+)$/.exec(parts[1]);
   for (let i = 0; i < 96 && out.length < n; i++) {
     t = new Date(t.getTime() + 3600e3);
@@ -37,15 +36,13 @@ export default function Scheduler() {
   const [, tick] = useState(0);
   const [busy, setBusy] = useState(null);
 
-  // 时钟在走，页面上的"当前时间"和"下次执行"要跟着走
+  // "下次执行"按分钟推进，30 秒重算一次够了
   useEffect(() => {
-    const t = setInterval(() => tick((v) => v + 1), 1000);
-    const off = on('clock:change', () => tick((v) => v + 1));
-    return () => { clearInterval(t); off(); };
+    const t = setInterval(() => tick((v) => v + 1), 30e3);
+    return () => clearInterval(t);
   }, []);
 
   const scenes = state.scenes.filter((s) => s.impl);
-  const speed = clock.speed();
 
   const runNow = async (code) => {
     setBusy(code);
@@ -59,12 +56,6 @@ export default function Scheduler() {
     }
   };
 
-  const jump = (hours) => {
-    clock.jump(hours * 3600e3);
-    const n = checkEscalation();
-    message.info(`已拨快 ${hours} 小时${n ? `，${n} 条工单因 SLA 超时被自动升级` : ''}`);
-  };
-
   return (
     <>
       <PageHeader
@@ -72,29 +63,7 @@ export default function Scheduler() {
         title="调度中心"
       />
 
-      <Card
-        size="small"
-        title="虚拟时钟"
-        extra={<span className="mono" style={{ fontSize: 15, fontWeight: 600 }}>{fmtClock(clock.now())}</span>}
-      >
-        <Space wrap>
-          {[1, 60, 3600].map((x) => (
-            <Button
-              key={x}
-              size="small"
-              type={speed === x ? 'primary' : 'default'}
-              onClick={() => { clock.setSpeed(x); message.info(`时钟已设为 ${x}×`); }}
-            >
-              {x === 1 ? '实时 1×' : `加速 ${x}×`}
-            </Button>
-          ))}
-          <Button size="small" icon={<ActionIcon name="fastforward" />} onClick={() => jump(4)}>拨快 4 小时</Button>
-          <Button size="small" icon={<ActionIcon name="fastforward" />} onClick={() => jump(24)}>拨快 1 天</Button>
-          <Button size="small" danger onClick={() => { clock.reset(); message.info('时钟已复位'); }}>复位时钟</Button>
-        </Space>
-      </Card>
-
-      <Card size="small" title="场景调度" style={{ marginTop: 14 }}>
+      <Card size="small" title="场景调度">
         <Table
           size="small"
           rowKey="code"

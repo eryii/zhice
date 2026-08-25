@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router-dom';
 import { App as AntApp } from 'antd';
 import { motion, AnimatePresence } from 'motion/react';
 import { useStore, store } from '../core/store.js';
-import { clock } from '../core/clock.js';
 import { fmtAgo, fmtCountdown, fmtMoney } from '../core/format.js';
 import { LevelTag, StatusTag } from './Common.jsx';
 import { ChannelIcon, PageIcon } from '../icons.jsx';
@@ -32,7 +31,7 @@ export function PhonePreview() {
 
   const claim = (o) => {
     o.status = 'WORKING';
-    o.timeline.push({ time: clock.now(), text: `${role.name} 在移动端认领工单` });
+    o.timeline.push({ time: Date.now(), text: `${role.name} 在移动端认领工单` });
     store.audit(role.name, '认领工单（移动端）', o.id);
     message.success(`已认领 ${o.id}`);
   };
@@ -44,7 +43,7 @@ export function PhonePreview() {
       <div className="phone-notch" />
       <div className="phone-screen">
         <div className="phone-statusbar">
-          <span>{new Date(clock.now()).toTimeString().slice(0, 5)}</span>
+          <span>{new Date(Date.now()).toTimeString().slice(0, 5)}</span>
           <span className="phone-carrier">企业微信 · 工作台</span>
         </div>
 

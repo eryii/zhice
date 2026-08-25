@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import { Card, Table, Tag, Button, Row, Col, App as AntApp } from 'antd';
 import { useStore, store } from '../core/store.js';
 import { GUARDRAIL_RULES } from '../core/seed.js';
-import { clock } from '../core/clock.js';
 import { fmtTime } from '../core/format.js';
 import { PageHeader, EmptyState } from '../components/Common.jsx';
 import { BarChart, LineChart } from '../components/Charts.jsx';
@@ -11,7 +10,7 @@ import { BarChart, LineChart } from '../components/Charts.jsx';
 function dayLabels(n) {
   const out = [];
   for (let d = n - 1; d >= 0; d--) {
-    const t = new Date(clock.now() - d * 86400e3);
+    const t = new Date(Date.now() - d * 86400e3);
     out.push(`${t.getMonth() + 1}/${t.getDate()}`);
   }
   return out;
@@ -29,7 +28,7 @@ export default function Guardrails() {
   }, [hits]);
 
   const trend = useMemo(() => {
-    const now = clock.now();
+    const now = Date.now();
     const arr = new Array(14).fill(0);
     hits.forEach((h) => {
       const d = Math.floor((now - h.time) / 86400e3);

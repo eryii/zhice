@@ -8,7 +8,6 @@
  */
 import * as SEED from './seed.js';
 import { getState, store } from './store.js';
-import { clock } from './clock.js';
 import { emit } from './bus.js';
 import { maskPhone, maskId } from './format.js';
 import { invokeModel, graphQuery, deliver, buildAnalysis } from './ports.js';
@@ -128,7 +127,7 @@ function runGuardrails(scene, analysis, advice, script, spanEvents, opt = {}) {
   const banned = opt.banned || BANNED;
   const gate = opt.confidenceGate ?? 0.6;
   const hits = [];
-  const now = clock.now();
+  const now = Date.now();
   const record = (rule, detail, action) => {
     const hit = { time: now, rule, scene: scene.code, detail, action };
     hits.push(hit);
@@ -225,7 +224,7 @@ export async function run(sceneCode, opts = {}) {
   const runId = store.nextRunId();
   const t0 = Date.now();
   const runRec = {
-    id: runId, scene: sceneCode, engine: scene.engine, time: clock.now(),
+    id: runId, scene: sceneCode, engine: scene.engine, time: Date.now(),
     skillVersion: skillVer, source: opts.source || 'manual', status: 'running',
     durMs: 0, counts: { signals: 0, orders: 0, delivered: 0 }, degraded: false,
     guardrails: 0, spans: [], scenario: signalFromLake ? 'lake' : scenarioKey,
@@ -290,7 +289,7 @@ export async function run(sceneCode, opts = {}) {
       st().signals.unshift({
         id: signalFromLake ? signalFromLake.id : store.nextSigId(),
         scene: sceneCode, customerId: script.customer,
-        level: script.level, title: script.title, time: clock.now(), status: 'picked',
+        level: script.level, title: script.title, time: Date.now(), status: 'picked',
       });
       runRec.counts.signals = script.batch ? script.batch.length : 1;
       const minLevel = cfg(node, 'minLevel');
@@ -503,13 +502,13 @@ export async function run(sceneCode, opts = {}) {
             id: store.nextOrderId(), scene: sceneCode, engine: scene.engine, customerId: cid,
             title: `${c ? c.name : ''} · ${scene.name}`, level: script.level, status: 'NEW',
             assignee, orgId: c ? c.orgId : null, routeReason: route.reason,
-            createdAt: clock.now(), slaDue: clock.now() + (scene.sla || 24) * 3600e3,
+            createdAt: Date.now(), slaDue: Date.now() + (scene.sla || 24) * 3600e3,
             aiSummary: analysis ? analysis.conclusion : script.title,
             analysis, advice, runId, humanReview: guard ? guard.humanReview : false,
             value: advice ? advice.estValue : null, prob: advice ? advice.successProb : null,
             timeline: [
-              { time: clock.now(), text: `AI 推送生成工单（${runId} · Skill v${skillVer}）` },
-              { time: clock.now(), text: `派单至 ${profile(assignee)?.name || assignee}：${route.reason}` },
+              { time: Date.now(), text: `AI 推送生成工单（${runId} · Skill v${skillVer}）` },
+              { time: Date.now(), text: `派单至 ${profile(assignee)?.name || assignee}：${route.reason}` },
             ],
             signalId: signalFromLake ? signalFromLake.id : null,
           };
@@ -549,7 +548,7 @@ export async function run(sceneCode, opts = {}) {
         );
         frozen.forEach((o) => {
           o.status = 'FROZEN';
-          o.timeline.push({ time: clock.now(), text: `联动：${sceneCode} 红色风险命中，营销工单自动冻结（${runId}）` });
+          o.timeline.push({ time: Date.now(), text: `联动：${sceneCode} 红色风险命中，营销工单自动冻结（${runId}）` });
         });
         if (frozen.length) {
           s.events.push({ time: Date.now() - t0, name: 'linkage.brake', payload: `冻结在途营销工单 ${frozen.length} 条` });
@@ -585,7 +584,7 @@ export async function relatedScan(seedCustomerId, edgeTypes) {
   const runId = store.nextRunId();
   const t0 = Date.now();
   const runRec = {
-    id: runId, scene: 'RK-02', engine: 'rk', time: clock.now(),
+    id: runId, scene: 'RK-02', engine: 'rk', time: Date.now(),
     skillVersion: (store.skillByScene('RK-02') || {}).active || '-',
     source: 'related-scan', status: 'ok', durMs: 0,
     counts: { signals: members.length, orders: 0, delivered: 0 },
@@ -611,12 +610,12 @@ export async function relatedScan(seedCustomerId, edgeTypes) {
       id: store.nextOrderId(), scene: 'RK-02', engine: 'rk', customerId: cid,
       title: `${c.name} · 担保圈传导排查（风险源：${seed.name}）`, level: '橙', status: 'NEW',
       assignee: route.to, orgId: c.orgId, routeReason: route.reason,
-      createdAt: clock.now(), slaDue: clock.now() + 24 * 3600e3,
+      createdAt: Date.now(), slaDue: Date.now() + 24 * 3600e3,
       aiSummary: `风险源 ${seed.name} 劣变，${c.name} 处于同一担保圈，须核查代偿能力与自身经营状况`,
       analysis: null, advice: null, runId,
       timeline: [
-        { time: clock.now(), text: `关联排查批量生成（${runId}）` },
-        { time: clock.now(), text: `派单至 ${profile(route.to)?.name || route.to}：${route.reason}` },
+        { time: Date.now(), text: `关联排查批量生成（${runId}）` },
+        { time: Date.now(), text: `派单至 ${profile(route.to)?.name || route.to}：${route.reason}` },
       ],
     };
     st().orders.unshift(o);
@@ -677,9 +676,9 @@ export async function preview(sceneCode, skillVersion, scenarioKey, promptOverri
   return a;
 }
 
-/* ---------- SLA 超时三级升级巡检（走虚拟时钟） ---------- */
+/* ---------- SLA 超时三级升级巡检 ---------- */
 export function checkEscalation() {
-  const now = clock.now();
+  const now = Date.now();
   let n = 0;
   st().orders.forEach((o) => {
     if (['NEW', 'WORKING'].includes(o.status) && o.slaDue && o.slaDue < now && o.engine === 'rk' && !o._autoEsc) {

@@ -8,7 +8,6 @@
  * 其余 3000 行业务代码一行不动。设置页 →「数据源」可逐个切换并观察系统行为。
  */
 import { getState, store } from './store.js';
-import { clock } from './clock.js';
 import { uid, emit } from './bus.js';
 import { fmtMoney } from './format.js';
 import { chat, extractJSON, isLLMReady } from './llm.js';
@@ -427,7 +426,7 @@ function mockDeliver(msg) {
   const full = {
     id: uid('msg'),
     channel: 'todo',
-    time: clock.now(),
+    time: Date.now(),
     receipt: 'sent',
     ...msg,
   };
