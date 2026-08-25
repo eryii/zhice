@@ -1,0 +1,83 @@
+/* 工小策 · 服务端入口
+ *
+ * 这台服务跑的是跟浏览器同一份引擎源码（src/core/），不是重写的一份。
+ * 分工：
+ *   · 常驻调度按各场景的 cron 真的定时执行，关掉浏览器照样跑
+ *   · 引擎执行、触达、回执推进都在这里，结果落 Postgres
+ *   · 浏览器从 /api/state 拉工作集，通过 /api/events 收增量，仍然同步读内存
+ *
+ * 起法：docker compose up -d && npm run server
+ */
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import { config } from './config.js';
+import * as pgdb from './db/pg.js';
+import * as graph from './db/graph.js';
+import { registerRoutes } from './routes/index.js';
+import { startScheduler, stopScheduler } from './scheduler.js';
+import { bootState } from './state.js';
+
+const app = Fastify({
+  logger: {
+    level: process.env.LOG_LEVEL || 'info',
+    transport: process.stdout.isTTY
+      ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' } }
+      : undefined,
+  },
+});
+
+await app.register(cors, { origin: config.webOrigin, credentials: true });
+await registerRoutes(app);
+
+/* ---------- 启动自检：两个库都连上、表建好了才算就绪 ---------- */
+async function preflight() {
+  const out = { pg: null, neo4j: null, schema: false };
+  try {
+    out.pg = await pgdb.ping();
+  } catch (e) {
+    throw new Error(`连不上 Postgres（${config.pg.host}:${config.pg.port}）：${e.message}\n`
+      + '先跑 docker compose up -d');
+  }
+  out.schema = await pgdb.schemaReady();
+  if (!out.schema) {
+    throw new Error('Postgres 连上了但表不全。数据卷可能是在建表脚本挂载之前创建的，'
+      + '跑 docker compose down -v && docker compose up -d 重建');
+  }
+  try {
+    out.neo4j = await graph.ping();
+  } catch (e) {
+    throw new Error(`连不上 Neo4j（${config.neo4j.url}）：${e.message}\n`
+      + '先跑 docker compose up -d');
+  }
+  return out;
+}
+
+const shutdown = async (signal) => {
+  app.log.info(`收到 ${signal}，正在关闭`);
+  stopScheduler();
+  await app.close();
+  await Promise.allSettled([pgdb.close(), graph.close()]);
+  process.exit(0);
+};
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+try {
+  const health = await preflight();
+  app.log.info(`Postgres ${health.pg}ms · Neo4j ${health.neo4j}ms · 表结构就绪`);
+
+  const summary = await bootState();
+  app.log.info(`工作集载入：${summary.customers} 客户 / ${summary.edges} 关系 / ${summary.orders} 工单`);
+
+  if (config.scheduler) {
+    const n = startScheduler(app.log);
+    app.log.info(`常驻调度已启动，${n} 个场景在册`);
+  } else {
+    app.log.warn('SCHEDULER=off，常驻调度未启动（场景仍可手动触发）');
+  }
+
+  await app.listen({ port: config.port, host: config.host });
+} catch (e) {
+  app.log.error(e.message);
+  process.exit(1);
+}

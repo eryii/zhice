@@ -1,0 +1,34 @@
+/* 工小策 · 服务端配置
+ *
+ * 一律从环境变量读，带上能直接跑起来的默认值——默认值对齐 docker-compose.yml，
+ * 于是 `docker compose up -d && npm run server` 不用配任何东西就能起。
+ */
+
+const num = (v, d) => (v == null || v === '' ? d : Number(v));
+
+export const config = {
+  port: num(process.env.PORT, 8787),
+  host: process.env.HOST || '127.0.0.1',
+
+  pg: {
+    host: process.env.PGHOST || '127.0.0.1',
+    port: num(process.env.PGPORT, 5432),
+    user: process.env.PGUSER || 'gongxiao',
+    password: process.env.PGPASSWORD || 'gongxiao',
+    database: process.env.PGDATABASE || 'gongxiao',
+    max: num(process.env.PGPOOL_MAX, 10),
+  },
+
+  neo4j: {
+    url: process.env.NEO4J_URL || 'bolt://127.0.0.1:7687',
+    user: process.env.NEO4J_USER || 'neo4j',
+    password: process.env.NEO4J_PASSWORD || 'gongxiaoce',
+  },
+
+  /* 常驻调度总开关。关掉后服务端只提供 API，场景仍可手动触发，
+     方便在本机开两个实例调试而不会两边都在按 cron 跑。 */
+  scheduler: process.env.SCHEDULER !== 'off',
+
+  /* 前端开发服务器地址，用于 CORS 放行 */
+  webOrigin: (process.env.WEB_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173').split(','),
+};

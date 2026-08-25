@@ -1,0 +1,60 @@
+# 工小策 / 工小数 · 本地基建
+#
+# 两个容器：
+#   postgres  记录系统。app_* 是应用数据，lake_* 是数据湖，建表脚本直接用
+#             supabase/ 下那两份——它们是纯 SQL，除了 anon / authenticated
+#             两个角色（Supabase 自带、原生 Postgres 没有），由 00-roles.sql 补上。
+#             所以同一份 schema 既能跑本地，也能贴到 Supabase Cloud 的 SQL Editor。
+#   neo4j     图库。客户、担保、关联、交易对手关系落在这里，graphQuery 端口
+#             与「顺着担保关系查一圈」走真实 Cypher 多跳遍历。
+#
+#   docker compose up -d      起
+#   docker compose down       停（数据留着）
+#   docker compose down -v    停并删数据卷，下次启动重新建表
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: gongxiao-pg
+    environment:
+      POSTGRES_USER: gongxiao
+      POSTGRES_PASSWORD: gongxiao
+      POSTGRES_DB: gongxiao
+      # 中文排序与大小写比较按 C 走，避免不同机器 locale 不同导致索引行为不一致
+      LANG: C.UTF-8
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 只在数据卷为空时执行一次，按文件名字典序
+      - ./docker/postgres-init/00-roles.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
+      - ./supabase/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./supabase/schema-v2-features.sql:/docker-entrypoint-initdb.d/02-features.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gongxiao -d gongxiao"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  neo4j:
+    image: neo4j:5-community
+    container_name: gongxiao-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/gongxiaoce
+      # 单机演示，堆给够就行，不做调优
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    ports:
+      - "7474:7474"   # HTTP，浏览器里看图
+      - "7687:7687"   # Bolt，驱动连这个
+    volumes:
+      - neo4jdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pgdata:
+  neo4jdata:
