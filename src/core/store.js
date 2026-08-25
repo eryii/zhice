@@ -1,5 +1,7 @@
 /* 工小策 · 状态存储
- * localStorage 直存 JSON（PRD 1.2：不上 IndexedDB / Service Worker）。
+ * 整份 state 直存 JSON（PRD 1.2：不上 IndexedDB / Service Worker）。
+ * 存到哪儿由 env.js 的 kv 决定——浏览器里是 localStorage，服务端是内存，
+ * 于是这份文件连同 engine.js 一起可以在 Node 里原样跑。
  *
  * React 桥接方式：state 仍是一个可变对象，引擎照旧原地改；
  * 每次 save() 递增 version 并通知订阅者，组件通过 useStore() 订阅 version 重渲染。
@@ -9,6 +11,7 @@ import { useSyncExternalStore } from 'react';
 import * as SEED from './seed.js';
 import { emit, uid } from './bus.js';
 import { visible, profile, sceneOwner } from './org.js';
+import { kv } from './env.js';
 
 const KEY = 'zhice-state-v4';
 
@@ -186,7 +189,7 @@ function persistable() {
 
 export function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify(persistable()));
+    kv.set(KEY, JSON.stringify(persistable()));
   } catch (e) {
     // 配额溢出必须看得见，否则整个会话的改动都会悄悄丢掉
     console.warn('[store] save failed', e);
@@ -203,7 +206,7 @@ export function touch() {
 
 function load() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = kv.get(KEY);
     if (raw) {
       state = JSON.parse(raw);
       // 版本兼容：补齐后加的字段，避免老缓存把新功能打瞎
@@ -277,7 +280,7 @@ export const store = {
 
   reset() {
     const keepSettings = JSON.parse(JSON.stringify(state.settings));
-    localStorage.removeItem(KEY);
+    kv.remove(KEY);
     state = buildInitialState();
     state.settings = keepSettings; // 重置演示数据不该把用户的主题/动效偏好也抹掉
     save();

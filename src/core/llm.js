@@ -3,13 +3,15 @@
  * 只依赖 OpenAI 兼容协议，因此 OpenRouter / DeepSeek / 硅基流动 / 百炼兼容模式 /
  * 本地 Ollama 都能接，切换只是换 baseURL 与 model。
  *
- * 配置独立存放在 localStorage 的 zhice.llm 键下，刻意不进 store.state.settings：
+ * 配置独立存放在 kv 的 zhice.llm 键下，刻意不进 store.state.settings：
  * 平台状态会同步到 Supabase，密钥绝不能跟着走。
  *
  * 安全边界：这是纯前端应用，密钥保存在浏览器且请求由浏览器直发，
  * 任何能打开这个页面的人都能在 DevTools 里读到它。仅用于演示环境的临时密钥，
  * 生产必须由后端代理转发，前端不持有密钥。
  */
+
+import { kv } from './env.js';
 
 const LS_KEY = 'zhice.llm';
 
@@ -34,7 +36,7 @@ const DEFAULTS = {
 
 export function getLLMConfig() {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(LS_KEY)) || {}) };
+    return { ...DEFAULTS, ...(JSON.parse(kv.get(LS_KEY)) || {}) };
   } catch {
     return { ...DEFAULTS };
   }
@@ -42,7 +44,7 @@ export function getLLMConfig() {
 
 export function setLLMConfig(patch) {
   const next = { ...getLLMConfig(), ...patch };
-  localStorage.setItem(LS_KEY, JSON.stringify(next));
+  kv.set(LS_KEY, JSON.stringify(next));
   return next;
 }
 

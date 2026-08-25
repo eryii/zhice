@@ -13,6 +13,7 @@
  * 不是物理隔离（同一个浏览器进程），这个边界要如实说明。
  */
 import { modPow, randomBelow, randomPrime, gcd, hashToGroup, toHex } from './bigint.js';
+import { kv } from '../env.js';
 
 const PRIME_BITS = 512;   // 演示尺寸：单次模幂约 0.1ms，300 户可秒级完成
 const LS_KEY = 'zhice.psi.p';
@@ -22,16 +23,16 @@ let cachedP = null;
 /** 群参数：一个大素数。生成一次后缓存，之后各方共用 */
 export async function groupPrime() {
   if (cachedP) return cachedP;
-  const saved = localStorage.getItem(LS_KEY);
+  const saved = kv.get(LS_KEY);
   if (saved) { cachedP = BigInt(saved); return cachedP; }
   cachedP = randomPrime(PRIME_BITS);
-  localStorage.setItem(LS_KEY, cachedP.toString());
+  kv.set(LS_KEY, cachedP.toString());
   return cachedP;
 }
 
 /** 重新生成群参数（设置页可手动触发） */
 export function regenerateGroup() {
-  localStorage.removeItem(LS_KEY);
+  kv.remove(LS_KEY);
   cachedP = null;
 }
 

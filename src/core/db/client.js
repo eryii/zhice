@@ -1,7 +1,7 @@
 /* 工小策 · Supabase 连接
  *
  * 连接配置有两个来源，优先级从高到低：
- *   1. 设置 → 数据接入（工小数则是「造数与库表」）里手填的（存 localStorage，方便换机器演示）
+ *   1. 设置 → 数据接入（工小数则是「造数与库表」）里手填的（存 kv，方便换机器演示）
  *   2. 构建时的 .env.local
  *
  * 密钥兼容两代命名：
@@ -12,31 +12,33 @@
  * 另外本项目的 RLS 策略对演示全开，所以别把真实数据放进去。
  */
 import { createClient } from '@supabase/supabase-js';
+import { kv, envVar } from '../env.js';
 
 const LS_KEY = 'zhice-supabase-conf';
 
 export function readConfig() {
   let saved = {};
   try {
-    saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    saved = JSON.parse(kv.get(LS_KEY) || '{}');
   } catch { /* 忽略坏掉的缓存 */ }
-  const envKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-    || import.meta.env.VITE_SUPABASE_ANON_KEY
-    || '';
+  const envUrl = envVar('VITE_SUPABASE_URL') || envVar('SUPABASE_URL');
+  const envKey = envVar('VITE_SUPABASE_PUBLISHABLE_KEY')
+    || envVar('VITE_SUPABASE_ANON_KEY')
+    || envVar('SUPABASE_ANON_KEY');
   return {
-    url: saved.url || import.meta.env.VITE_SUPABASE_URL || '',
+    url: saved.url || envUrl,
     anonKey: saved.anonKey || envKey,
-    fromEnv: !saved.url && !!import.meta.env.VITE_SUPABASE_URL,
+    fromEnv: !saved.url && !!envUrl,
   };
 }
 
 export function writeConfig({ url, anonKey }) {
-  localStorage.setItem(LS_KEY, JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() }));
+  kv.set(LS_KEY, JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() }));
   cached = null;
 }
 
 export function clearConfig() {
-  localStorage.removeItem(LS_KEY);
+  kv.remove(LS_KEY);
   cached = null;
 }
 
