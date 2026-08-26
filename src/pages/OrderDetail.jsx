@@ -149,7 +149,7 @@ export default function OrderDetail() {
         <Alert
           type="warning" showIcon style={{ marginBottom: 14 }}
           message={`已升级至主管（第 ${o.escalated || 1} 级）`}
-          description="SLA 超时或人工升级触发，督办消息已推送至支行行长。"
+          description="督办消息已推送至支行行长。"
         />
       )}
 
@@ -199,7 +199,7 @@ export default function OrderDetail() {
                   <Alert
                     type="warning" showIcon style={{ marginBottom: 12 }}
                     message="本次为降级输出（规则模板）"
-                    description="模型调用超时，责任链降级。降级标记已写入 Trace。"
+                    description="模型调用超时，已降级为规则模板。"
                   />
                 )}
                 {a.lead && (

@@ -149,7 +149,7 @@ function Ports() {
           showIcon
           style={{ marginBottom: 12 }}
           message="模型端口为真实模式，但尚未配置密钥"
-          description="当前每次推送的分析都会走责任链降级为规则模板，Trace 上标 degraded。请在下方「模型接入」填写端点与密钥，或把模型端口切回 Mock。"
+          description="分析将降级为规则模板。请在下方「模型接入」填写端点与密钥。"
         />
       )}
 

@@ -309,12 +309,7 @@ export function FlowEditor({ flow, statuses = {}, logs = {}, onChange, editable 
             onChange={toggleConfirm}
           />
           <span className="muted" style={{ fontSize: 12 }}>
-            {confirmNode
-              ? '研判完成、合规检查前暂停，等待指定角色确认'
-              : '关闭后全流程无人值守'}
-          </span>
-          <span className="muted" style={{ fontSize: 11.5, marginLeft: 'auto' }}>
-            步骤顺序固定；点「研判」配置它的工具授权与输出约束
+            {confirmNode ? '研判后、合规前暂停，等待指定角色确认' : '全流程无人值守'}
           </span>
         </div>
       )}

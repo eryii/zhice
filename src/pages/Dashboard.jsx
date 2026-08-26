@@ -207,7 +207,7 @@ export default function Dashboard() {
           >
             {dist.length
               ? <BarChart items={dist} onBarClick={(it) => nav(String(it.label).startsWith('RK') ? '/risk' : '/marketing')} />
-              : <EmptyState text="暂无工单" hint="去设置 → 演示与数据触发一次推送" />}
+              : <EmptyState text="暂无工单" />}
           </Card>
         </Col>
       </Row>

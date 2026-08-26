@@ -89,14 +89,13 @@ export default function Supply() {
                 </code>
               </Descriptions.Item>
               <Descriptions.Item label="回写">仅 <code className="mono">lake_signals.consumed</code>，标记已领取</Descriptions.Item>
-              <Descriptions.Item label="降级">领不到线索时消费方回落到自带剧本，本平台不感知</Descriptions.Item>
             </Descriptions>
             <Alert
               style={{ marginTop: 12 }}
               type="info"
               showIcon
               message="线索判定在本平台完成"
-              description="消费方拿到的是带 score / reason_codes / 特征快照的线索，不是原始事实。评分卡的分箱与权重可审计，reason code 由 |WOE × 权重| 排序直接得出——消费方不重算，只解释与处置。"
+              description="消费方拿到的是带 score / reason_codes / 特征快照的线索，不是原始事实。"
             />
           </Card>
         </Col>

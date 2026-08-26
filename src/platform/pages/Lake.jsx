@@ -239,18 +239,6 @@ export default function Lake() {
               )}
             </Space>
 
-            <Alert
-              style={{ marginTop: 12 }}
-              type="info"
-              showIcon
-              message="凭据不进前端"
-              description={(
-                <span>
-                  这一页写的是本机 Postgres 镜像库，读写都经 API 服务转发。数据库口令与连接串
-                  只存在于服务端进程里，浏览器拿不到，屏幕上也就没有可外泄的东西。
-                </span>
-              )}
-            />
           </Card>
         </Col>
 
@@ -356,7 +344,7 @@ export default function Lake() {
             { title: '起本地基建', description: <span>仓库根目录跑 <code className="mono">docker compose up -d</code>，拉起 Postgres 与 Neo4j 两个容器</span> },
             { title: '起 API 服务', description: <span><code className="mono">npm run server</code>（或 <code className="mono">npm run dev:all</code> 前后端一起）。建表脚本由容器首次启动时自动执行，不用手工贴 SQL</span> },
             { title: '确认连接', description: '上面的「重新测试」显示连接正常即可；换机器或改了端口才需要动 API 地址' },
-            { title: '生成数据湖', description: '点「生成并写入数据湖」，再到工小策的「设置 → 数据接入」把数据源切到本平台' },
+            { title: '生成数据湖', description: '点「生成并写入数据湖」，工小策即可领取线索' },
           ]}
         />
       </Card>

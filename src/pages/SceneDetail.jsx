@@ -205,7 +205,7 @@ function FlowTab({ scene, skill, editable = true }) {
     <>
       <Space wrap style={{ marginBottom: 6, width: '100%' }}>
         <span className="muted" style={{ fontSize: 12.5 }}>
-          信号取自工小数的模型线索队列，按分值最高的一条
+信号取自工小数线索队列，按分值最高的一条
         </span>
         <Tag color="blue">Skill v{skill ? skill.active : '—'}</Tag>
         {scene.intervention && (

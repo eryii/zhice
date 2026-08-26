@@ -114,13 +114,7 @@ export default function DataAccess() {
         showIcon
         style={{ marginBottom: 14 }}
         message="数据湖不在这个系统里"
-        description={(
-          <span>
-            客户主数据、原始事实、特征、模型与线索都由<b>工小数</b>（行内数据湖与用数平台）产出，
-            本平台只读它的 <code className="mono">lake_*</code> 表，并把领走的线索标记为已消费。
-            造数、跑模型、清湖请到工小数操作。
-          </span>
-        )}
+        description="客户、特征、模型与线索由工小数产出，本平台只读；造数与清湖去那边操作。" 
         action={(
           <Button size="small" icon={<ExportOutlined />} href={SHU_URL} target="_blank" rel="noreferrer">
             打开工小数
@@ -129,12 +123,7 @@ export default function DataAccess() {
       />
 
       <Card size="small" title="工作集" style={{ marginBottom: 14 }}>
-        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.7 }}>
-          客户与线索取自工小数的 <code className="mono">lake_*</code> 表，
-          工单、台账与审计写回 <code className="mono">app_*</code>（约 1 秒防抖批量提交）。
-          读写都经本机 API 服务转到 Postgres，浏览器侧不持有任何数据库凭据。
-        </div>
-        <Space wrap style={{ marginTop: 12 }}>
+        <Space wrap>
           <Button disabled={!online} loading={busy === 'hydrate'} onClick={pull}>重新拉取</Button>
           <Button disabled={!online} loading={busy === 'seed'} onClick={pushConfig}>推送平台配置</Button>
           <Button danger disabled={!online} loading={busy === 'clear'} onClick={clearApp}>
@@ -143,10 +132,6 @@ export default function DataAccess() {
           {busy === 'hydrate' && <Tag color="processing">{progress?.label || '拉取中'}…</Tag>}
           {busy === 'seed' && <Tag color="processing">{progress?.label || '推送中'}…</Tag>}
         </Space>
-        <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
-          「推送平台配置」把本机的场景注册表、Skill 与评测用例写进 <code className="mono">app_scenes / app_skills / app_evals</code>——
-          换一个空库时用一次即可。
-        </div>
       </Card>
 
       <Row gutter={[14, 14]}>
@@ -190,18 +175,6 @@ export default function DataAccess() {
               )}
             </Space>
 
-            <Alert
-              style={{ marginTop: 12 }}
-              type="info"
-              showIcon
-              message="凭据不进前端"
-              description={(
-                <span>
-                  数据库口令与连接串只存在于 API 服务进程的环境变量里；浏览器只认这个地址，
-                  拿不到也不需要任何密钥。服务默认只监听 <code className="mono">127.0.0.1</code>。
-                </span>
-              )}
-            />
           </Card>
         </Col>
 
@@ -225,7 +198,7 @@ export default function DataAccess() {
             ) : (
               <div className="muted" style={{ fontSize: 12.5, padding: '12px 0', lineHeight: 1.8 }}>
                 {online
-                  ? '暂无未消费线索——到工小数重新执行造数作业即可补充。领不到线索时，感知环节会回落到内置剧本，演示照常跑。'
+                  ? '暂无未消费线索，到工小数执行造数作业即可补充。'
                   : '服务未就绪。'}
               </div>
             )}

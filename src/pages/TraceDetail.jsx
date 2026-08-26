@@ -200,7 +200,7 @@ export default function TraceDetail() {
         <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} colon={false}>
           <Descriptions.Item label="耗时"><b className="mono">{fmtDur(r.durMs)}</b></Descriptions.Item>
           <Descriptions.Item label="来源">
-            {r.source}{r.scenario && r.scenario !== 'normal' ? ` · 剧本 ${r.scenario}` : ''}
+            {r.source}
           </Descriptions.Item>
           <Descriptions.Item label="产出">
             信号 {r.counts.signals} · 工单 {r.counts.orders} · 触达 {r.counts.delivered}

@@ -62,7 +62,7 @@ export default function Marketing() {
                 orders={orders}
                 valueColumn="value"
                 emptyText="暂无商机工单"
-                emptyHint="去设置 → 演示与数据触发一次 MK-01 推送"
+                emptyHint={undefined}
                 emptyAction={<Button type="primary" size="small" onClick={() => nav('/scenes')}>去场景中心触发一次</Button>}
               />
             </Card>
