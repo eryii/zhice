@@ -1227,3 +1227,29 @@ kbd {
 .al-calling i:nth-child(3) { animation-delay: .36s; }
 @keyframes alDot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .al-calling i { animation: none; opacity: .7; } }
+
+/* 完成态要一眼看得见：跑一次四十多秒，「这一步到底完没完」是最常问的一件事 */
+.nl-ok {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 1.6;
+  color: var(--status-ok, #15803d);
+  background: color-mix(in srgb, var(--status-ok, #15803d) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status-ok, #15803d) 30%, transparent);
+}
+.nl-ok::before {
+  content: ''; width: 5px; height: 5px; border-radius: 50%;
+  background: currentColor;
+}
+
+/* 标签标注「这是一次工具调用」——ReAct 里模型能调的只有 tool，Skill 是提示词
+   与声明的制度，不由模型调用，标成 skill 会是假的。来源域退到来源前缀，
+   仍用同一套颜色，行内/外部一眼可辨。 */
+.al-tag-tool {
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .04em;
+  text-transform: lowercase;
+}
+.al-tag-tool.tone-int { color: var(--series-1); background: color-mix(in srgb, var(--series-1) 12%, transparent); }
+.al-tag-tool.tone-ext { color: var(--series-4); background: color-mix(in srgb, var(--series-4) 12%, transparent); }
+.al-tag-tool.tone-der { color: var(--series-3); background: color-mix(in srgb, var(--series-3) 12%, transparent); }
+.al-tag-tool.tone-fed { color: var(--series-5); background: color-mix(in srgb, var(--series-5) 12%, transparent); }

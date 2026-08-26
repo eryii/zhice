@@ -375,7 +375,7 @@ export async function run(sceneCode, opts = {}) {
         if (tname === 'graph_query') {
           ret = customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0';
         } else if (!meta.federated) {
-          const q = await dataQuery(tname, customer ? customer.id : null);
+          const q = await dataQuery(tname, customer ? customer.id : null, { sceneCode });
           ret = q.summary;
           payload = q.data;
           if (q.unavailable) ts.status = 'degraded';
@@ -493,7 +493,7 @@ export async function run(sceneCode, opts = {}) {
             // eslint-disable-next-line no-await-in-loop
             const q = tname === 'graph_query'
               ? { summary: customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0', data: null }
-              : await dataQuery(tname, customer ? customer.id : null);
+              : await dataQuery(tname, customer ? customer.id : null, { sceneCode });
             ts2.end = Date.now() - t0;
             ts2.attrs = { 来源: (TOOLS[tname] || {}).from || '—', 轮次: rounds + 1, 取数理由: why || '—', 返回: q.summary };
             if (q.unavailable) ts2.status = 'degraded';

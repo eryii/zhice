@@ -207,3 +207,13 @@ create or replace view v_table_counts as
   union all select 'app_audit',          count(*) from app_audit
   union all select 'app_guardrail_hits', count(*) from app_guardrail_hits
   union all select 'app_evals',          count(*) from app_evals;
+
+-- ---------- 知识库：制度条款 ----------
+-- 制度条款不是数据湖的 raw data，是行内制度文本，供 policy_lookup 取用。
+create table if not exists kb_policies (
+  id     text primary key,
+  title  text not null,
+  body   text not null,
+  scope  text,          -- 适用范围，便于按场景检索
+  ord    int default 0
+);

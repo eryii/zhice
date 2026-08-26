@@ -39,9 +39,16 @@ let dataImpl = null;
 export function configureDataPort(fn) { dataImpl = fn; }
 
 /** 取一次数。未接入时明确说「未接入」，不返回假数据冒充取到了。 */
-export async function dataQuery(tool, customerId) {
+export async function dataQuery(tool, customerId, ctx) {
   if (!dataImpl) return { unavailable: true, summary: '用数平台未接入', data: null };
-  return dataImpl(tool, customerId);
+  /* 制度条款存在库里（kb_policies），但「本场景声明适用哪几条」是 Skill 的属性，
+     库不知道，所以把声明的条款 id 一并带下去，服务端只拿它排序。 */
+  const refs = ctx?.sceneCode ? declaredRefs(ctx.sceneCode) : [];
+  return dataImpl(tool, customerId, refs.length ? { refs } : undefined);
+}
+
+function declaredRefs(sceneCode) {
+  return store.skillActiveVersion(sceneCode)?.references || [];
 }
 
 let fedImpl = null;

@@ -9,6 +9,9 @@
  */
 export const TABLES = {
   /* ---------- 工小数：数据湖 ---------- */
+  /* 知识库：制度条款，不是湖里的 raw data，但同样要能在控制台看行数 */
+  kb_policies: { pk: ['id'] },
+
   lake_customers: { pk: ['id'] },
   lake_relations: { pk: null },
   lake_signals: { pk: ['id'] },

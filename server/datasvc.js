@@ -88,6 +88,27 @@ const TOOL_IMPL = {
     };
   },
 
+  /* 制度条款走 kb_policies——它不是数据湖的 raw data，是行内制度文本。
+     refs 是 Skill 声明适用的条款 id，只用来排序，不做过滤：
+     适用性由模型自己判断，硬过滤会让它看不到本该考虑的条款。 */
+  async policy_lookup(_id, ctx) {
+    const refs = Array.isArray(ctx?.refs) ? ctx.refs : [];
+    const rows = await query(
+      `select id, title, body, scope,
+              (id = any($1::text[])) as declared
+         from kb_policies
+        order by declared desc, ord`,
+      [refs],
+    );
+    const head = rows.filter((r) => r.declared).map((r) => r.title);
+    return {
+      summary: head.length
+        ? `${rows.length} 条制度，本场景声明适用：${head.join('、')}`
+        : `${rows.length} 条制度，本场景未声明适用条款`,
+      data: rows,
+    };
+  },
+
   async repayment(id) {
     const rows = await query(
       `select due_date, due_amt, paid_amt, paid_date, overdue_days, source
@@ -110,10 +131,11 @@ export const DATA_TOOLS = Object.keys(TOOL_IMPL);
 export const hasTool = (t) => Object.prototype.hasOwnProperty.call(TOOL_IMPL, t);
 
 /** 跑一个取数工具。未实现的工具明确返回 unavailable，不假装取到了数。 */
-export async function runDataTool(tool, customerId) {
+export async function runDataTool(tool, customerId, ctx) {
   if (!hasTool(tool)) {
     return { unavailable: true, summary: `用数平台未提供「${tool}」`, data: null };
   }
-  if (!customerId) return { summary: '无客户上下文，跳过', data: null };
-  return TOOL_IMPL[tool](customerId);
+  // policy_lookup 不依赖客户，别被「无客户上下文」挡掉
+  if (!customerId && tool !== 'policy_lookup') return { summary: '无客户上下文，跳过', data: null };
+  return TOOL_IMPL[tool](customerId, ctx);
 }

@@ -92,9 +92,9 @@ function ToolLine({ l, phase, enabled, dur }) {
       transition={{ duration: dur(0.2) }}
     >
       <div className="al-tool-head">
-        <span className={`al-tag al-tag-${cls}`}>{DOMAIN_TAG[d] || '行内'}</span>
+        <span className={`al-tag al-tag-tool tone-${cls}`}>tool</span>
         <span className="al-tool-cn">{l.toolName}</span>
-        <span className="al-src">{l.from}</span>
+        <span className="al-src">{DOMAIN_TAG[d] || '行内'} · {l.from}</span>
         <code className="mono al-tool-id" title="工具标识">{l.tool}</code>
         {pending
           ? <span className="al-calling">正在调用<i /><i /><i /></span>
@@ -110,9 +110,9 @@ function NodeLog({ node, lines, step, running, bare = false }) {
   const { enabled, dur } = useMotionPrefs();
   const phaseOf = usePacedCalls(lines, running);
   const meta = NODE_TYPES[node.type] || { name: node.type };
-  const attrs = Object.entries(step?.attrs || {});
+  /* step.attrs 里的推理轮次 / token / 授权白名单 / 结论 / 置信度，
+     下面的轮次日志和结论块已经逐项展开了，头部再列一遍纯属重复。 */
   const idle = !running && !step && !lines.length;
-  const start = lines.find((l) => l.kind === 'start');
 
   /* 按轮分组：一轮 = 模型的一次决策 + 它这轮发起的所有工具调用。
      round 事件先到（模型刚决定调什么），action 事件随后陆续到。 */
@@ -138,23 +138,12 @@ function NodeLog({ node, lines, step, running, bare = false }) {
       <div className="nl-head">
         {!bare && <span className="nl-name">{meta.name}</span>}
         {running && <span className="nl-live">进行中</span>}
-        {!running && step && <span className="nl-done">完成</span>}
+        {!running && step && <span className="nl-ok">完成</span>}
         {idle && <span className="nl-done">等待中</span>}
         {step?.ms != null && <span className="nl-ms">{step.ms}ms</span>}
       </div>
 
       <div className="nl-body">
-        {attrs.length > 0 && (
-          <div className="nl-attrs">
-            {attrs.map(([k, v]) => (
-              <span key={k} className="nl-attr">
-                <span className="nl-attr-k">{k}</span>
-                <span className="nl-attr-v">{String(v)}</span>
-              </span>
-            ))}
-          </div>
-        )}
-
         {/* agent.* 事件与下面的轮次日志是同一件事，日志那边更详细，这里滤掉 */}
         {(step?.events || [])
           .filter((e) => !(lines.length && e.name.startsWith('agent.')))
@@ -163,17 +152,6 @@ function NodeLog({ node, lines, step, running, bare = false }) {
               {String(e.payload || '')}
             </div>
           ))}
-
-        {start && (
-          <div className="al-start">
-            授权 <b>{start.allowed.length}</b> 个工具 · 最多 <b>{start.maxSteps}</b> 轮 · 由模型决定调哪些
-            <div className="al-allow">
-              {start.allowed.map((t) => (
-                <span key={t} className="al-chip" title={t}>{TOOLS[t]?.name || t}</span>
-              ))}
-            </div>
-          </div>
-        )}
 
         {rounds.map((g) => (
           <div key={g.n} className="al-round">

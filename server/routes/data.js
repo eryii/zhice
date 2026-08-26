@@ -197,10 +197,10 @@ export function registerDataRoutes(app) {
 
   /* ---------- 取数工具：浏览器侧的研判节点打这里 ---------- */
   app.post('/api/data/tool', async (req, reply) => {
-    const { tool, customerId } = req.body || {};
+    const { tool, customerId, ctx } = req.body || {};
     if (!tool) return reply.code(400).send({ error: '缺少 tool' });
     try {
-      return await runDataTool(tool, customerId);
+      return await runDataTool(tool, customerId, ctx);
     } catch (e) {
       return reply.code(400).send({ error: `取数失败：${e.message}` });
     }

@@ -137,6 +137,8 @@ export const SKILLS = [
   mkSkill('RK-07', [
     { version: '3.0.1', status: 'active', owner: '陈蕾', updated: '2026-07-20',
       prompt: '你是贷后劣变分析。结合逾期天数、分类迁徙、还款来源变化，判断劣变趋势并给出催收/保全路径。',
+      // K-003 就是本场景的判定依据：逾期 60 天以上应划为次级类及以下
+      references: ['K-003'],
       note: '', score: { 准确性: 87, 依据可溯: 90, 合规性: 96, 可操作性: 85 } },
   ], '3.0.1'),
   mkSkill('RK-09', [
