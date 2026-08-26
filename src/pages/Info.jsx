@@ -312,7 +312,7 @@ export default function Info() {
       <Card size="small" title="演示主线" id="info-demo">
         <ol style={{ paddingLeft: 20, lineHeight: 2, fontSize: 13, margin: 0 }}>
           <li>驾驶舱查看双引擎指标 → 设置 · 演示与数据触发 RK-01 高风险剧本</li>
-          <li>场景配置 · 编排页观察六智能体依次点亮 → 进入 Trace 查看 span 甘特图</li>
+          <li>场景配置 · 编排页观察五步依次点亮 → 进入 Trace 看研判这一轮调了哪些工具、为什么调</li>
           <li>切换风控专员 → 收件箱 → 工单详情：模型判定、结构化分析、依据链、一键采纳</li>
           <li>由工单进入客户信息 → 展开担保圈 → 执行关联排查，营销工单同时被冻结</li>
           <li>Skill 治理回滚 rk01 至 v2.0.0 → 重新推送 → 输出缺失依据引用并触发合规检查</li>

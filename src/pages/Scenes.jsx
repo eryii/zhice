@@ -277,7 +277,7 @@ function SceneWizard({ open, onClose, onCreated }) {
             size="small"
             current={step}
             style={{ marginBottom: 20 }}
-            items={[{ title: '基本信息' }, { title: '智能体小组' }, { title: '收件与 SLA' }, { title: '确认' }]}
+            items={[{ title: '基本信息' }, { title: '流水线' }, { title: '收件与 SLA' }, { title: '确认' }]}
           />
 
           {step === 0 && (
