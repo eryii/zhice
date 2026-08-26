@@ -33,6 +33,24 @@ function dailyCounts(items, n, key = 'time') {
   return arr;
 }
 
+/* 环比原来是写死的常量（delta: 12 / 8 / -6），不管数据是什么都显示
+   「▲12% 较上周」——0 条在途也照样涨 12%。真实数字旁边配伪造的环比，
+   给银行的人看是信誉问题，所以改成真算。
+   基数为 0 时返回 null，StatTile 会整个不显示环比，而不是显示 ▲100%。 */
+function wow(items, key = 'createdAt') {
+  const now = Date.now();
+  const W = 7 * 86400e3;
+  let cur = 0;
+  let prev = 0;
+  items.forEach((it) => {
+    const age = now - (it[key] || 0);
+    if (age >= 0 && age < W) cur += 1;
+    else if (age >= W && age < 2 * W) prev += 1;
+  });
+  if (!prev) return null;
+  return Math.round(((cur - prev) / prev) * 100);
+}
+
 export default function Dashboard() {
   const state = useStore();
   const nav = useNavigate();
@@ -60,6 +78,9 @@ export default function Dashboard() {
         ((adopted + state.feedbackStats.useful)
           / Math.max(orders.length + state.feedbackStats.useful + state.feedbackStats.useless, 1)) * 100,
       )),
+      mkWow: wow(mk),
+      grWow: wow(state.guardrailHits, 'time'),
+      rkWow: wow(rk),
       mkRuns: dailyCounts(state.runs.filter((r) => r.engine === 'mk'), 14),
       rkRuns: dailyCounts(state.runs.filter((r) => r.engine === 'rk'), 14),
       grHits: dailyCounts(state.guardrailHits, 14),
@@ -119,16 +140,16 @@ export default function Dashboard() {
   }, [state]);
 
   const mkTiles = [
-    { label: '在途商机', value: d.mkActive, unit: '条', delta: 12, spark: d.mkRuns, color: ENGINE_COLOR.mk, onClick: () => nav('/marketing') },
-    { label: '商机转化率', value: d.mkConv, unit: '%', delta: 4 },
-    { label: '预估价值合计', value: fmtMoney(d.mkValue), delta: 8, hint: '在途与已办结商机工单预估价值合计' },
-    { label: 'AI 建议采纳率', value: d.adoptRate, unit: '%', delta: 5, hint: '采纳次数与正向反馈占推送总量的比例' },
+    { label: '在途商机', value: d.mkActive, unit: '条', delta: d.mkWow, spark: d.mkRuns, color: ENGINE_COLOR.mk, hint: '状态为待处理 / 处理中的营销工单；环比按近 7 天与前 7 天新建量计算', onClick: () => nav('/marketing') },
+    { label: '商机转化率', value: d.mkConv, unit: '%', hint: '已办结营销工单占营销工单总量' },
+    { label: '预估价值合计', value: fmtMoney(d.mkValue), hint: '全部营销工单（含已办结）的预估价值合计——与「在途商机」口径不同' },
+    { label: 'AI 建议采纳率', value: d.adoptRate, unit: '%', hint: '采纳次数与正向反馈占推送总量的比例' },
   ];
   const rkTiles = [
-    { label: '待处置风险', value: d.rkActive, unit: '条', delta: -6, invert: true, spark: d.rkRuns, color: ENGINE_COLOR.rk, onClick: () => nav('/risk') },
-    { label: '处置率', value: d.rkRate, unit: '%', delta: 3 },
-    { label: 'SLA 超时', value: d.rkOverdue, unit: '条', delta: -2, deltaUnit: ' 条', invert: true, onClick: () => nav('/risk') },
-    { label: '合规检查命中', value: state.guardrailHits.length, unit: '次', delta: -9, invert: true, hint: '近 14 天累计', onClick: () => nav('/guardrails') },
+    { label: '待处置风险', value: d.rkActive, unit: '条', delta: d.rkWow, invert: true, spark: d.rkRuns, color: ENGINE_COLOR.rk, hint: '未办结的风控工单；环比按近 7 天与前 7 天新建量计算', onClick: () => nav('/risk') },
+    { label: '处置率', value: d.rkRate, unit: '%', hint: '已办结风控工单占风控工单总量' },
+    { label: 'SLA 超时', value: d.rkOverdue, unit: '条', invert: true, hint: '未办结且已过 SLA 时限的风控工单', onClick: () => nav('/risk') },
+    { label: '合规检查命中', value: state.guardrailHits.length, unit: '次', delta: d.grWow, invert: true, hint: '全部合规命中累计；环比按近 7 天与前 7 天计算', onClick: () => nav('/guardrails') },
   ];
   // 只有双线角色才两组都看；单条线角色只看自己那组
   const groups = role.line === 'mk' ? [['营销引擎', 'mk', mkTiles]]
@@ -179,7 +200,11 @@ export default function Dashboard() {
           </Card>
         </Col>
         <Col xs={24} lg={10}>
-          <Card size="small" title="场景分布">
+          <Card
+            size="small"
+            title="场景分布"
+            extra={<span className="hint">全部工单 · 含已办结</span>}
+          >
             {dist.length
               ? <BarChart items={dist} onBarClick={(it) => nav(String(it.label).startsWith('RK') ? '/risk' : '/marketing')} />
               : <EmptyState text="暂无工单" hint="去设置 → 演示与数据触发一次推送" />}

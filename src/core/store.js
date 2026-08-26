@@ -225,6 +225,21 @@ function load() {
       // 迁移：数据源从「浏览器直连 Supabase」改成「本机 API 服务 + 本地镜像库」，
       // 枚举值随之改名。不改的话 isRemote() 恒假——界面显示已接入，却一行也不写库。
       if (state.settings.datasource === 'supabase') state.settings.datasource = 'server';
+      /* 收尾僵尸「运行中」：一次推送把 status 置为 running，跑完才改成 ok。
+         进程中途退出（关页面、服务重启、常驻调度被 kill）就永久停在 running，
+         台账会一直攒这种 0ms 的行，而且「运行中」是个会误导人的状态——
+         看的人以为它还在跑。载入时把超过 10 分钟仍 running 的判定为中断。
+         阈值取 10 分钟：真实执行最长的一次是模型调用，几十秒量级。 */
+      const STALE = 10 * 60e3;
+      let swept = 0;
+      (state.runs || []).forEach((r) => {
+        if (r.status === 'running' && Date.now() - (r.time || 0) > STALE) {
+          r.status = 'interrupted';
+          swept += 1;
+        }
+      });
+      if (swept) console.info(`[store] ${swept} 条推送在进程退出时未收尾，已标记为中断`);
+
       // 迁移：取数员/分析员/建议员合并成研判（assess）。老缓存里的 flow 与 squad
       // 还带着三个旧节点类型，不折叠的话画布会渲染出不存在的节点、引擎也匹配不上分支。
       (state.scenes || []).forEach((sc) => {

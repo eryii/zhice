@@ -609,6 +609,24 @@ export async function run(sceneCode, opts = {}) {
     }
 
     if (agentId === 'dispatch') {
+      /* 工单等级：原来直接取信号的原始等级，研判结论对优先级与时限毫无影响——
+         AI 分析在排优先级这件事上是装饰性的。改成让研判结论生效，但**只能上调**：
+         让模型有权把一个红色信号压成黄色，在银行是不可接受的风险。
+         SLA 跟着最终等级走，红色压到场景配置的一半。 */
+      const sigLevel = script.level;
+      const judged = analysis?.riskLevel;
+      const escalated = judged && LEVEL_ORDER.indexOf(judged) > LEVEL_ORDER.indexOf(sigLevel);
+      const finalLevel = escalated ? judged : sigLevel;
+      const slaHours = finalLevel === '红'
+        ? Math.max(1, Math.round((scene.sla || 24) / 2))
+        : (scene.sla || 24);
+      if (escalated) {
+        s.events.push({
+          time: Date.now() - t0,
+          name: 'dispatch.escalated',
+          payload: `研判将等级由 ${sigLevel} 上调至 ${judged}，SLA ${slaHours}h`,
+        });
+      }
       // 渠道来自节点配置；老场景用 scene.silent/scene.channel 声明，这里做一次回落
       const ch0 = (node.config || {}).channel
         || (scene.silent ? (scene.channel || 'mail') : 'todo');
@@ -623,9 +641,11 @@ export async function run(sceneCode, opts = {}) {
         if (makesOrder) {
           const o = {
             id: store.nextOrderId(), scene: sceneCode, engine: scene.engine, customerId: cid,
-            title: `${c ? c.name : ''} · ${scene.name}`, level: script.level, status: 'NEW',
+            title: `${c ? c.name : ''} · ${scene.name}`, level: finalLevel, status: 'NEW',
+            // 两个等级都留着：界面要能说清「信号说黄、研判上调到橙」
+            signalLevel: sigLevel, judgedLevel: judged || null,
             assignee, orgId: c ? c.orgId : null, routeReason: route.reason,
-            createdAt: Date.now(), slaDue: Date.now() + (scene.sla || 24) * 3600e3,
+            createdAt: Date.now(), slaDue: Date.now() + slaHours * 3600e3,
             aiSummary: analysis ? analysis.conclusion : script.title,
             analysis, advice, runId, humanReview: guard ? guard.humanReview : false,
             value: advice ? advice.estValue : null, prob: advice ? advice.successProb : null,
@@ -642,7 +662,7 @@ export async function run(sceneCode, opts = {}) {
 
           deliver({
             to: assignee, channel: 'todo',
-            title: `【${scene.engine === 'mk' ? '商机' : '风险'}·${script.level}级】${o.title}`,
+            title: `【${scene.engine === 'mk' ? '商机' : '风险'}·${finalLevel}级】${o.title}`,
             body: o.aiSummary.slice(0, 60), orderId: o.id,
           });
         } else {
@@ -679,7 +699,12 @@ export async function run(sceneCode, opts = {}) {
         emit('linkage:brake', { customer: script.customer, count: frozen.length });
         }
       }
-      s.attrs = { 触达: `${runRec.counts.delivered} 人次`, 生成工单: runRec.counts.orders };
+      s.attrs = {
+        触达: `${runRec.counts.delivered} 人次`,
+        生成工单: runRec.counts.orders,
+        工单等级: escalated ? `${sigLevel} → ${finalLevel}（研判上调）` : finalLevel,
+        SLA: `${slaHours}h`,
+      };
     }
 
     s.end = Date.now() - t0;

@@ -42,6 +42,7 @@ async function preflight() {
     throw new Error(`连不上 Postgres（${config.pg.host}:${config.pg.port}）：${e.message}\n`
       + '先跑 docker compose up -d');
   }
+  await pgdb.ensureColumns();
   out.schema = await pgdb.schemaReady();
   if (!out.schema) {
     throw new Error('Postgres 连上了但表不全。数据卷可能是在建表脚本挂载之前创建的，'

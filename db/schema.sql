@@ -124,6 +124,8 @@ create table if not exists app_orders (
   prob         numeric,
   timeline     jsonb default '[]'::jsonb,
   signal_id    text,
+  -- 信号原始等级。研判可以上调等级（不能下调），两个都留着界面才说得清
+  signal_level text,
   updated_at   timestamptz default now()
 );
 create index if not exists idx_app_orders_assignee on app_orders (assignee, status);

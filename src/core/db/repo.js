@@ -62,7 +62,7 @@ const map = {
       value: r.value == null ? null : Number(r.value),
       prob: r.prob == null ? null : Number(r.prob),
       timeline: (r.timeline || []).map((t) => ({ ...t, time: ms(t.time) || t.time })),
-      signalId: r.signal_id,
+      signalId: r.signal_id, signalLevel: r.signal_level,
     }),
     toRow: (o) => ({
       id: o.id, scene: o.scene, engine: o.engine, customer_id: o.customerId,
@@ -73,7 +73,7 @@ const map = {
       feedback: o.feedback ?? null, result: o.result ?? null, escalated: o.escalated || 0,
       value: o.value ?? null, prob: o.prob ?? null,
       timeline: (o.timeline || []).map((t) => ({ ...t, time: iso(t.time) })),
-      signal_id: o.signalId ?? null,
+      signal_id: o.signalId ?? null, signal_level: o.signalLevel ?? null,
       updated_at: new Date().toISOString(),
     }),
   },

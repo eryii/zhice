@@ -58,11 +58,15 @@ export default function Runs() {
               title: '状态',
               dataIndex: 'status',
               width: 92,
-              render: (st) => (st === 'degraded'
-                ? <Tag color="orange" icon={<ActionIcon name="warn" />}>降级</Tag>
-                : st === 'running'
-                  ? <Tag color="gold">运行中</Tag>
-                  : <Tag color="green">成功</Tag>),
+              // 未知状态原来一律落到「成功」——interrupted 会被显示成绿色成功，
+              // 比不显示还糟。这里显式列出每种状态。
+              render: (st) => {
+                if (st === 'degraded') return <Tag color="orange" icon={<ActionIcon name="warn" />}>降级</Tag>;
+                if (st === 'running') return <Tag color="gold">运行中</Tag>;
+                if (st === 'interrupted') return <Tag color="default" icon={<ActionIcon name="warn" />}>已中断</Tag>;
+                if (st === 'ok') return <Tag color="green">成功</Tag>;
+                return <Tag>{st}</Tag>;
+              },
             },
             {
               title: '耗时',

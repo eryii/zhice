@@ -234,7 +234,16 @@ export default function OrderDetail() {
                   <b>结论：</b>{a.conclusion}
                 </div>
                 <Space size="large" wrap style={{ marginBottom: 12, fontSize: 12.5 }}>
-                  <span>风险等级 <LevelTag level={a.riskLevel} /></span>
+                  {/* 信号说黄、研判上调到橙——两个等级都得看得见，
+                      否则页头标「黄级」而这里标「橙级」，看的人不知道哪个管 SLA */}
+                  <span>
+                    风险等级 <LevelTag level={a.riskLevel} />
+                    {o.signalLevel && o.signalLevel !== o.level && (
+                      <Tag color="orange" style={{ marginLeft: 6 }}>
+                        由信号 {o.signalLevel} 级上调 · SLA 已收紧
+                      </Tag>
+                    )}
+                  </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     置信度 <ConfidenceBar value={a.confidence} />
                     {a.confidence < 0.6 && <Tag color="orange">低置信 · 已转人工复核</Tag>}

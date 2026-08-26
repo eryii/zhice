@@ -46,6 +46,12 @@ export async function bootState() {
 
   st.orders = orders.map(map.order.fromRow).sort((a, b) => b.createdAt - a.createdAt);
   st.runs = runs.map(map.run.fromRow).sort((a, b) => b.time - a.time);
+  /* 库里 status 仍是 running 的，一定是上次进程没跑完就退出了——本次启动
+     不可能有正在执行的推送。留着会让台账攒一堆「运行中」的 0ms 记录，
+     而「运行中」会让看的人以为它还在跑。 */
+  let stale = 0;
+  st.runs.forEach((r) => { if (r.status === 'running') { r.status = 'interrupted'; stale += 1; } });
+  if (stale) console.warn(`[state] ${stale} 条推送在上次进程退出时未收尾，已标记为中断`);
   st.inbox = inbox.map(map.msg.fromRow).sort((a, b) => b.time - a.time);
   st.audit = audit.map(map.audit.fromRow).sort((a, b) => b.time - a.time);
   st.guardrailHits = hits.map(map.hit.fromRow).sort((a, b) => b.time - a.time);

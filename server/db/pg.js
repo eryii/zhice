@@ -70,6 +70,12 @@ export async function schemaReady() {
   return Number(n) === 6;
 }
 
+/* 后加的列：建表脚本挂在 initdb 目录，只在数据卷为空时跑一次，
+   已经建过库的安装不会重放。所以后续加列走这里，幂等，启动时补一遍。 */
+export async function ensureColumns() {
+  await query('alter table app_orders add column if not exists signal_level text');
+}
+
 export async function close() {
   if (pool) { await pool.end(); pool = null; }
 }
