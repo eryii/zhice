@@ -28,11 +28,54 @@ function NodeIcon({ type }) {
   return <AgentIcon name={type} />;
 }
 
-/* 节点实时日志。运行中是流式追加，运行完是这一轮的完整回放。 */
+/* 节点实时日志。运行中是流式追加，运行完是这一轮的完整回放。
+ *
+ * 高度固定：agent 跑一次几十秒，日志是一条条冒出来的——不固定的话整页会
+ * 跟着往下长，正在看的内容不停被推走。定高 + 内部滚动，页面不动。 */
+
+/** 工具调用：来源域决定标签颜色，一眼看出这条数据从哪来 */
+const DOMAIN_TAG = { internal: '行内', external: '外部', derived: '加工', fed: '隐私计算' };
+const DOMAIN_CLS = { internal: 'int', external: 'ext', derived: 'der', fed: 'fed' };
+
+function ToolLine({ l }) {
+  const d = l.domain || (l.federated ? 'fed' : 'internal');
+  const cls = DOMAIN_CLS[d] || 'int';
+  return (
+    <div className={`al-tool${l.unavailable ? ' is-na' : ''}`}>
+      <div className="al-tool-head">
+        <span className={`al-tag al-tag-${cls}`}>{DOMAIN_TAG[d] || '行内'}</span>
+        <span className="al-tool-cn">{l.toolName}</span>
+        <span className="al-src">{l.from}</span>
+        <code className="mono al-tool-id" title="工具标识">{l.tool}</code>
+        <span className="al-ms">{l.ms}ms{l.rows ? ` · ${l.rows} 条` : ''}</span>
+      </div>
+      {l.why && l.why !== '—' && <div className="al-why">为什么：{l.why}</div>}
+      <div className="al-ret">{l.unavailable ? '未提供该能力' : l.ret}</div>
+    </div>
+  );
+}
+
 function NodeLog({ node, lines, step, running, bare = false }) {
   const meta = NODE_TYPES[node.type] || { name: node.type };
   const attrs = Object.entries(step?.attrs || {});
   const idle = !running && !step && !lines.length;
+  const start = lines.find((l) => l.kind === 'start');
+
+  /* 按轮分组：一轮 = 模型的一次决策 + 它这轮发起的所有工具调用。
+     round 事件先到（模型刚决定调什么），action 事件随后陆续到。 */
+  const rounds = [];
+  lines.forEach((l) => {
+    if (l.kind === 'start' || l.kind === 'final' || l.kind === 'verify') return;
+    const n = l.round || 1;
+    let g = rounds.find((x) => x.n === n);
+    if (!g) { g = { n, head: null, items: [] }; rounds.push(g); }
+    if (l.kind === 'round') g.head = l; else g.items.push(l);
+  });
+  rounds.sort((a, b) => a.n - b.n);
+  const final = lines.find((l) => l.kind === 'final');
+  const verify = lines.find((l) => l.kind === 'verify');
+  const error = lines.find((l) => l.kind === 'error');
+
   return (
     <div className={`node-log${running ? ' is-running' : ''}${bare ? ' is-bare' : ''}`}>
       <div className="nl-head">
@@ -43,66 +86,93 @@ function NodeLog({ node, lines, step, running, bare = false }) {
         {step?.ms != null && <span className="nl-ms">{step.ms}ms</span>}
       </div>
 
-      {/* 确定性步骤的处理结果：筛了哪条、去重命中没有、合规查出什么、派给谁。
-          这些以前只写进 span，要跳到 Trace 页才看得到。 */}
-      {attrs.length > 0 && (
-        <div className="nl-attrs">
-          {attrs.map(([k, v]) => (
-            <span key={k} className="nl-attr">
-              <span className="nl-attr-k">{k}</span>
-              <span className="nl-attr-v">{String(v)}</span>
-            </span>
+      <div className="nl-body">
+        {attrs.length > 0 && (
+          <div className="nl-attrs">
+            {attrs.map(([k, v]) => (
+              <span key={k} className="nl-attr">
+                <span className="nl-attr-k">{k}</span>
+                <span className="nl-attr-v">{String(v)}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* agent.* 事件与下面的轮次日志是同一件事，日志那边更详细，这里滤掉 */}
+        {(step?.events || [])
+          .filter((e) => !(lines.length && e.name.startsWith('agent.')))
+          .map((e, i) => (
+            <div key={`e${i}`} className={`nl-line nl-ev${/dropped|dedup|guardrail|denied|brake|escalated/.test(e.name) ? ' warn' : ''}`}>
+              {String(e.payload || '')}
+            </div>
           ))}
-        </div>
-      )}
-      {/* agent.* 事件与下面的实时日志是同一件事，日志那边更详细（带返回值），
-          这里滤掉，免得同样内容在一张卡里出现两遍。 */}
-      {(step?.events || [])
-        .filter((e) => !(lines.length && e.name.startsWith('agent.')))
-        .map((e, i) => (
-          <div key={`e${i}`} className={`nl-line nl-ev${/dropped|dedup|guardrail|denied|brake|escalated/.test(e.name) ? ' warn' : ''}`}>
-            {String(e.payload || '')}
+
+        {start && (
+          <div className="al-start">
+            授权 <b>{start.allowed.length}</b> 个工具 · 最多 <b>{start.maxSteps}</b> 轮 · 由模型决定调哪些
+            <div className="al-allow">
+              {start.allowed.map((t) => (
+                <span key={t} className="al-chip" title={t}>{TOOLS[t]?.name || t}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {rounds.map((g) => (
+          <div key={g.n} className="al-round">
+            <div className="al-round-head">
+              <span className="al-round-n">第 {g.n} 轮</span>
+              {g.head
+                ? (
+                  <span className="al-round-meta">
+                    {g.head.calls ? `模型决定调 ${g.head.calls} 个工具` : '模型判断证据充分'}
+                    <span className="al-ms"> · {g.head.ms}ms · in {g.head.tokIn} / out {g.head.tokOut} tok</span>
+                  </span>
+                )
+                : <span className="al-round-meta">进行中…</span>}
+            </div>
+            {g.items.map((l, i) => (l.kind === 'denied'
+              ? (
+                <div key={i} className="al-tool is-denied">
+                  <div className="al-tool-head">
+                    <span className="al-tag al-tag-deny">拒绝</span>
+                    <span className="al-tool-cn">{TOOLS[l.tool]?.name || l.tool}</span>
+                    <code className="mono al-tool-id">{l.tool}</code>
+                    <span className="al-why">不在授权白名单，已回告模型</span>
+                  </div>
+                </div>
+              )
+              : <ToolLine key={i} l={l} />))}
           </div>
         ))}
-      {lines.map((l, i) => {
-        if (l.kind === 'start') {
-          return (
-            <div key={i} className="nl-line nl-meta">
-              授权 {l.allowed.length} 个工具，最多 {l.maxSteps} 轮 · 由模型决定调哪些
+
+        {error && <div className="nl-line nl-ev warn">模型调用失败：{error.message}</div>}
+
+        {final && (
+          <div className="al-final">
+            <div className="al-final-head">
+              证据充分 → <b>{final.level} 级</b> · 置信 <b>{final.confidence}</b>
+              <span className="al-ms"> · 累计 in {final.tokIn} / out {final.tokOut} tok</span>
             </div>
-          );
-        }
-        if (l.kind === 'denied') {
-          return (
-            <div key={i} className="nl-line nl-denied">
-              第 {l.round} 轮请求未授权工具 <code className="mono">{l.tool}</code> —— 已拒绝并回告模型
-            </div>
-          );
-        }
-        if (l.kind === 'verify') {
-          return (
-            <div key={i} className={`nl-line nl-verify${l.agree ? '' : ' bad'}`}>
-              独立复核{l.agree ? '认同' : `分歧（判为 ${l.level}）`}：{l.reason}
-            </div>
-          );
-        }
-        if (l.kind === 'final') {
-          return (
-            <div key={i} className="nl-line nl-final">
-              <b>证据充分 → {l.level} 级 · 置信 {l.confidence}</b>
-              <div className="nl-ret">{l.conclusion}</div>
-            </div>
-          );
-        }
-        return (
-          <div key={i} className="nl-line">
-            <span className="nl-round">轮 {l.round}</span>
-            <code className="mono nl-tool">{l.tool}</code>
-            {l.why && <span className="nl-why">“{l.why}”</span>}
-            {l.ret && <div className="nl-ret">{l.ret}</div>}
+            <div className="al-conclusion">{final.conclusion}</div>
+            {(final.points || []).map((pt, i) => (
+              <div key={i} className="al-point">
+                <span className="al-dot" />
+                {pt.text}
+                {pt.field && <code className="mono al-evi">{pt.field} = {pt.value}</code>}
+              </div>
+            ))}
+            {final.actions > 0 && <div className="al-actions">产出 {final.actions} 条行动建议</div>}
           </div>
-        );
-      })}
+        )}
+
+        {verify && (
+          <div className={`al-verify${verify.agree ? '' : ' bad'}`}>
+            <span className="al-tag al-tag-verify">复核</span>
+            {verify.agree ? '认同原判定' : `分歧，判为 ${verify.level}`}：{verify.reason}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

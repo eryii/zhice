@@ -172,17 +172,20 @@ export const nodeLabel = (n) => NODE_TYPES[n.type]?.name || n.type;
  * 而不是像过去那样按场景编码写死在 engine.js 里。
  * ============================================================ */
 
+/* from 对齐 core/lake/domains.js 的来源域：行内自有 / 外部引入 / 加工产出，
+   界面上按它上色，一眼看出这条数据从哪来。 */
 export const TOOLS = {
-  customer_profile: { name: '客户画像', from: '行内' },
-  credit_exposure: { name: '授信敞口', from: '行内' },
-  graph_query: { name: '关系图谱', from: '行内' },
-  news_search: { name: '舆情检索', from: '外部数据源' },
-  policy_lookup: { name: '制度条款', from: '知识库' },
-  product_match: { name: '产品匹配', from: '行内' },
-  collateral: { name: '押品信息', from: '行内' },
+  customer_profile: { name: '客户画像', from: 'CIF 主数据', domain: 'internal' },
+  credit_exposure: { name: '授信敞口', from: '信贷系统', domain: 'internal' },
+  repayment: { name: '还款记录', from: '信贷系统', domain: 'internal' },
+  collateral: { name: '押品信息', from: '押品系统', domain: 'internal' },
+  graph_query: { name: '关系图谱', from: '图库 · Neo4j', domain: 'internal' },
+  news_search: { name: '舆情检索', from: '第三方舆情服务商', domain: 'external' },
+  product_match: { name: '产品匹配', from: '产品目录', domain: 'derived' },
+  policy_lookup: { name: '制度条款', from: '知识库', domain: 'derived' },
   // 隐私计算：参与方之间不交换明细，只交换建模结果，因此仅返回 1~5 分箱
-  fed_peer_debt: { name: '他行共债水平', from: '隐私计算（联邦）', federated: true, grain: '仅 1~5 分箱' },
-  fed_tax_invoice: { name: '银税联合评分', from: '纵向联邦（银税）', federated: true, grain: '仅 1~5 分箱' },
+  fed_peer_debt: { name: '他行共债水平', from: '同业联邦', domain: 'fed', federated: true, grain: '仅 1~5 分箱' },
+  fed_tax_invoice: { name: '银税联合评分', from: '银税联邦', domain: 'fed', federated: true, grain: '仅 1~5 分箱' },
 };
 
 export const FED_TOOLS = Object.keys(TOOLS).filter((k) => TOOLS[k].federated);

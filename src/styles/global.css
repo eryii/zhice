@@ -1147,3 +1147,67 @@ kbd {
   .pipeline-detail { grid-column: 1; }
   .pipeline-flow.is-vertical .step-link { justify-self: start; margin-left: 20px; }
 }
+
+/* ---------- 智能体日志：按轮分组，工具带来源标签 ----------
+   日志区定高 + 内部滚动。agent 跑一次几十秒，日志是一条条冒出来的——
+   不定高的话整页会跟着往下长，正在看的内容不停被推走。 */
+.nl-body { max-height: 320px; overflow-y: auto; padding-right: 6px; }
+.nl-body::-webkit-scrollbar { width: 6px; }
+.nl-body::-webkit-scrollbar-thumb { background: var(--line-strong, var(--line)); border-radius: 3px; }
+
+.al-start { font-size: 11.5px; color: var(--ink-3); padding: 2px 0 6px; }
+.al-allow { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.al-chip { font-size: 11px; }
+.al-chip-old {
+  font-size: 10.5px; padding: 0 5px; border-radius: 3px;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-3);
+}
+
+.al-round { margin-top: 8px; }
+.al-round-head {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding-bottom: 4px; border-bottom: 1px dashed var(--line); margin-bottom: 5px;
+}
+.al-round-n { font-size: 11.5px; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.al-round-meta { font-size: 11.5px; color: var(--ink-3); }
+
+.al-tool { padding: 4px 0 5px; }
+.al-tool + .al-tool { border-top: 1px dotted var(--line); }
+.al-tool-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.al-tag {
+  font-size: 9.5px; font-weight: 700; letter-spacing: .04em;
+  padding: 1px 5px; border-radius: 3px; color: #fff; flex: none;
+}
+/* 来源域决定颜色，与工小数「库表行数」那张表一致 */
+.al-tag-int { background: var(--series-1); }
+.al-tag-ext { background: var(--status-warning); }
+.al-tag-fed { background: var(--series-4, #7a5af5); }
+.al-tag-der { background: var(--series-3, #6b7a8f); }
+.al-tag-deny { background: var(--status-critical); }
+.al-tag-verify { background: var(--status-good); }
+.al-tool-cn { font-size: 12.5px; font-weight: 650; color: var(--ink-1); }
+.al-tool-id { font-size: 10.5px; color: var(--ink-3); font-weight: 400; }
+
+.al-src { font-size: 10.5px; color: var(--ink-3); }
+.al-ms { font-size: 10.5px; color: var(--ink-3); margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.al-why { font-size: 12px; color: var(--ink-2); line-height: 1.6; margin: 2px 0 0 46px; }
+.al-ret { font-size: 12px; color: var(--ink-3); line-height: 1.6; margin: 2px 0 0 46px; padding-left: 8px; border-left: 2px solid var(--line); }
+.al-tool.is-na .al-ret { color: var(--status-serious); }
+.al-tool.is-denied .al-why { margin-left: 0; color: var(--status-serious); }
+
+.al-final { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); }
+.al-final-head { font-size: 12.5px; }
+.al-conclusion { font-size: 12.5px; color: var(--ink-2); line-height: 1.7; margin-top: 3px; }
+.al-point { font-size: 12px; color: var(--ink-2); line-height: 1.65; margin-top: 4px; padding-left: 12px; position: relative; }
+.al-dot { position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--series-2); }
+.al-evi {
+  font-size: 10.5px; margin-left: 6px; padding: 0 5px; border-radius: 3px;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-3);
+}
+.al-actions { font-size: 11.5px; color: var(--ink-3); margin-top: 5px; }
+
+.al-verify {
+  margin-top: 8px; font-size: 12px; line-height: 1.65; padding: 5px 8px; border-radius: 5px;
+  background: color-mix(in srgb, var(--status-good) 10%, transparent); color: var(--ink-2);
+}
+.al-verify.bad { background: color-mix(in srgb, var(--status-warning) 16%, transparent); color: var(--ink-1); }

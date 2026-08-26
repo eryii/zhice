@@ -430,15 +430,23 @@ export async function run(sceneCode, opts = {}) {
         // ReAct 每轮都是一次真实计费调用，累计起来才知道一次研判花了多少
         const tok = { in: 0, out: 0 };
         for (; rounds < maxSteps; rounds += 1) {
+          const roundT0 = Date.now();
           // eslint-disable-next-line no-await-in-loop
           const step = await agentStep({ messages, tools: schemas });
           if (step.error) {
             s.events.push({ time: Date.now() - t0, name: 'agent.error', payload: step.error });
+            emit('agent:log', { runId, node: node.nid, kind: 'error', round: rounds + 1, message: step.error });
             break;
           }
           messages.push(step.raw);
           tok.in += step.usage?.input || 0;
           tok.out += step.usage?.output || 0;
+          // 每轮是一次真实计费调用，边界与耗时/用量单独播一条，画布上才分得清「轮」
+          emit('agent:log', {
+            runId, node: node.nid, kind: 'round', round: rounds + 1,
+            calls: step.toolCalls.length, ms: Date.now() - roundT0,
+            tokIn: step.usage?.input || 0, tokOut: step.usage?.output || 0,
+          });
           if (!step.toolCalls.length) {
             try {
               agentAnalysis = parseAnalysis(step.text, skillVer);
@@ -446,6 +454,11 @@ export async function run(sceneCode, opts = {}) {
                 runId, node: node.nid, kind: 'final', round: rounds + 1,
                 level: agentAnalysis.riskLevel, confidence: agentAnalysis.confidence,
                 conclusion: agentAnalysis.conclusion,
+                points: (agentAnalysis.points || []).map((pt) => ({
+                  text: pt.text, field: pt.evidence?.field || null, value: pt.evidence?.value ?? null,
+                })),
+                actions: (agentAnalysis.advice?.actions || []).length,
+                tokIn: tok.in + (step.usage?.input || 0), tokOut: tok.out + (step.usage?.output || 0),
               });
             } catch (e) {
               s.events.push({ time: Date.now() - t0, name: 'agent.parse_failed', payload: e.message });
@@ -463,6 +476,7 @@ export async function run(sceneCode, opts = {}) {
               emit('agent:log', { runId, node: node.nid, kind: 'denied', round: rounds + 1, tool: tname });
               continue;
             }
+            const callT0 = Date.now();
             const ts2 = span(`tool.${tname}`, 'tool', s.spanId);
             // eslint-disable-next-line no-await-in-loop
             const q = tname === 'graph_query'
@@ -477,9 +491,19 @@ export async function run(sceneCode, opts = {}) {
             const line = `第 ${rounds + 1} 轮 → ${tname}${why ? `（${why}）` : ''}`;
             s.events.push({ time: Date.now() - t0, name: 'agent.action', payload: line });
             // 实时广播：span 要等整条流水线跑完才看得到，画布需要边跑边显示
+            const tmeta = TOOLS[tname] || {};
             emit('agent:log', {
               runId, node: node.nid, kind: 'action', round: rounds + 1,
-              tool: tname, why, ret: q.summary,
+              tool: tname,
+              toolName: tmeta.name || tname,
+              from: tmeta.from || '—',
+              domain: tmeta.domain || 'internal',
+              federated: !!tmeta.federated,
+              why,
+              ret: q.summary,
+              rows: Array.isArray(q.data) ? q.data.length : (q.data ? 1 : 0),
+              ms: Date.now() - callT0,
+              unavailable: !!q.unavailable,
             });
           }
         }
