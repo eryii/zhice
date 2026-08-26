@@ -396,6 +396,19 @@ body {
   transition: border-color var(--motion-base), box-shadow var(--motion-base), background var(--motion-base);
 }
 .step-node.off { opacity: .4; border-style: dashed; }
+/* 固化环节：确定性代码，不可配置。收窄、降饱和，跟研判节点拉开层级——
+   让画布一眼看出「哪一步是模型在决定，哪几步是代码在跑」。 */
+.step-node.fixed { background: var(--surface-2); box-shadow: none; }
+.step-node.fixed .an-icon { font-size: 20px; opacity: .55; }
+.step-node.fixed .an-name { font-weight: 550; font-size: 12.5px; }
+.step-node.fixed .an-role { opacity: .7; }
+/* 研判：全流程唯一的智能体，是画布上的主角 */
+.step-node.is-agent { border-width: 1.5px; border-color: var(--brand-weak); }
+.step-node.is-agent .an-name::after {
+  content: '智能体'; display: inline-block; margin-left: 6px; padding: 0 5px;
+  font-size: 9.5px; font-weight: 600; line-height: 15px; border-radius: 3px;
+  background: var(--brand); color: #fff; vertical-align: middle;
+}
 .step-node.running { border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 20%, transparent); }
 .step-node.done { border-color: var(--status-good); }
 .step-node.error { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 8%, var(--surface-1)); }

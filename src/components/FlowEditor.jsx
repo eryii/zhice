@@ -8,10 +8,9 @@
  */
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Tooltip, Tag, Alert, Space, Select, InputNumber, Switch, Card, Descriptions } from 'antd';
-import { CloseOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
+import { Alert, Select, InputNumber, Switch, Card, Descriptions } from 'antd';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
-import { NODE_TYPES, STEP_TYPES, CONTROL_TYPES, newNid, validateFlow, NODE_CONFIG, TOOLS, FED_TOOLS, cfg, hasConfig } from '../core/flow.js';
+import { NODE_TYPES, newNid, validateFlow, NODE_CONFIG, TOOLS, FED_TOOLS, cfg } from '../core/flow.js';
 import { USERS, profile } from '../core/org.js';
 import { AgentIcon, ActionIcon } from '../icons.jsx';
 
@@ -124,34 +123,32 @@ function NodeConfigPanel({ node, onChange, onClose, extra }) {
   );
 }
 
+/* 流水线是固定的，不提供拖拽与增删——因为没有真正可调的自由度：
+ * 筛选、合规、分发的顺序是硬约束（合规必须在触达之前，否则就是未经检查触达），
+ * 研判是唯一的智能体节点。以前六个方块横排、四个挂锁，等于告诉用户
+ * 「这儿有东西但你动不了」，是最差的表达。
+ * 唯一真正可调的是「研判后要不要人工确认」，那是一个开关，不是一次拖拽。 */
 export function FlowEditor({ flow, statuses = {}, onChange, editable = true, running = false, renderNodeExtra }) {
   const { enabled, dur } = useMotionPrefs();
-  const [dragIdx, setDragIdx] = useState(null);
-  const [overIdx, setOverIdx] = useState(null);
   const [selNid, setSelNid] = useState(null);
 
   const check = validateFlow(flow);
 
-  const move = (from, to) => {
-    if (from === to || from == null || to == null) return;
-    const next = flow.slice();
-    const [n] = next.splice(from, 1);
-    next.splice(to, 0, n);
-    onChange(next);
-  };
+  const confirmNode = flow.find((n) => n.type === 'confirm') || null;
 
-  const add = (type) => {
+  /* 人工确认点插在研判之后、合规之前——确认时看到的应是已经过合规改写的稿子，
+     所以不能放在合规后面；也不能放在研判前面，那时还没有可确认的内容。 */
+  const toggleConfirm = (on) => {
+    if (!on) {
+      if (confirmNode && selNid === confirmNode.nid) setSelNid(null);
+      onChange(flow.filter((n) => n.type !== 'confirm'));
+      return;
+    }
     const next = flow.slice();
-    // 新节点插在分发员之前——分发员必须是出口
-    const tail = next.findIndex((n) => n.type === 'dispatch');
-    const at = tail === -1 ? next.length : tail;
-    next.splice(at, 0, { nid: newNid(type), type, ...(type === 'confirm' ? { config: { role: 'wang' } } : {}) });
+    const at = next.findIndex((n) => n.type === 'review');
+    const idx = at === -1 ? Math.max(next.length - 1, 0) : at;
+    next.splice(idx, 0, { nid: newNid('confirm'), type: 'confirm', config: { role: 'wang' } });
     onChange(next);
-  };
-
-  const remove = (nid) => {
-    if (selNid === nid) setSelNid(null);
-    onChange(flow.filter((n) => n.nid !== nid));
   };
 
   const setCfg = (nid, key, value) => onChange(flow.map(
@@ -172,16 +169,17 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
           ordinal[node.type] = (ordinal[node.type] || 0) + 1;
           const nth = counts[node.type] > 1 ? ordinal[node.type] : null;
           const st = statuses[node.nid] || 'idle';
-          const locked = meta.removable === false;
+          // 固化环节：不可配置、不可点开，视觉上收窄，跟研判节点拉开层级
+          const fixed = meta.kind === 'step';
 
           const cls = ['step-node'];
+          if (fixed) cls.push('fixed');
+          if (meta.kind === 'agent') cls.push('is-agent');
           if (st === 'running') cls.push('running');
           else if (st === 'done') cls.push('done');
           else if (st === 'degraded') cls.push('error');
           else if (st === 'waiting') cls.push('waiting');
           if (meta.kind === 'control') cls.push('control');
-          if (dragIdx === i) cls.push('dragging');
-          if (overIdx === i && dragIdx !== i) cls.push('drop-target');
           if (selNid === node.nid) cls.push('selected');
 
           const prevDone = i > 0 && ['done', 'degraded'].includes(statuses[flow[i - 1].nid]);
@@ -210,34 +208,13 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
               <motion.div
                 className={cls.join(' ')}
                 layout={enabled && !running}
-                draggable={editable && !running}
-                onDragStart={() => setDragIdx(i)}
-                onDragEnd={() => { setDragIdx(null); setOverIdx(null); }}
-                onDragOver={(e) => { e.preventDefault(); setOverIdx(i); }}
-                onDrop={(e) => { e.preventDefault(); move(dragIdx, i); setDragIdx(null); setOverIdx(null); }}
                 animate={st === 'running' && enabled ? { scale: [1, 1.035, 1] } : { scale: 1 }}
                 transition={st === 'running'
                   ? { duration: 1.3, repeat: Infinity, ease: 'easeInOut' }
                   : { duration: dur(0.25) }}
-                onClick={() => editable && !running && (hasConfig(node.type) || node.type === 'assess') && setSelNid(selNid === node.nid ? null : node.nid)}
-                style={{ cursor: editable && !running ? 'pointer' : 'default' }}
+                onClick={() => editable && !running && !fixed && setSelNid(selNid === node.nid ? null : node.nid)}
+                style={{ cursor: editable && !running && !fixed ? 'pointer' : 'default' }}
               >
-                {editable && !running && (
-                  locked
-                    ? (
-                      <Tooltip title="该节点为流水线入口 / 出口 / 合规硬要求，不可删除">
-                        <LockOutlined className="an-toggle" style={{ fontSize: 11, opacity: 0.4 }} />
-                      </Tooltip>
-                    )
-                    : (
-                      <Tooltip title="移除该节点">
-                        <CloseOutlined
-                          className="an-toggle an-remove"
-                          onClick={() => remove(node.nid)}
-                        />
-                      </Tooltip>
-                    )
-                )}
 
                 <div className="an-icon"><NodeIcon type={node.type} /></div>
                 <div className="an-name">
@@ -266,21 +243,20 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
 
       {editable && !running && (
         <div className="flow-palette">
-          <span className="flow-palette-label"><PlusOutlined /> 添加节点</span>
-          <Space size={6} wrap>
-            {[...STEP_TYPES, ...CONTROL_TYPES]
-              .filter((t) => !(t.singleton && flow.some((n) => n.type === t.type)))
-              .map((t) => (
-                <Tooltip key={t.type} title={t.role}>
-                  <button type="button" className="flow-chip" onClick={() => add(t.type)}>
-                    <NodeIcon type={t.type} />
-                    {t.name}
-                    {t.kind === 'control' && <Tag style={{ marginLeft: 4 }}>控制</Tag>}
-                  </button>
-                </Tooltip>
-              ))}
-          </Space>
-          <span className="muted" style={{ fontSize: 11.5, marginLeft: 'auto' }}>拖拽节点可调整顺序</span>
+          <span className="flow-palette-label"><NodeIcon type="confirm" /> 人工确认</span>
+          <Switch
+            size="small"
+            checked={!!confirmNode}
+            onChange={toggleConfirm}
+          />
+          <span className="muted" style={{ fontSize: 12 }}>
+            {confirmNode
+              ? '研判完成、合规检查前暂停，等待指定角色确认'
+              : '关闭后全流程无人值守'}
+          </span>
+          <span className="muted" style={{ fontSize: 11.5, marginLeft: 'auto' }}>
+            步骤顺序固定；点「研判」配置它的工具授权与输出约束
+          </span>
         </div>
       )}
 
