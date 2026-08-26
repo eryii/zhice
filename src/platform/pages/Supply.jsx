@@ -12,8 +12,8 @@ import { PageHeader, EmptyState } from '../../components/Common.jsx';
 
 /* 表归属矩阵：README 里那张表，搬到界面上，省得演示时靠嘴解释 */
 const OWNERSHIP = [
-  { key: 'facts', layer: '原始事实', owner: '本平台', access: '消费方只读', tables: 'lake_txn_daily · lake_repayment · lake_collateral · lake_filings · lake_news' },
-  { key: 'master', layer: '主数据与图谱', owner: '本平台', access: '消费方只读', tables: 'lake_customers · lake_relations' },
+  { key: 'internal', layer: '行内自有', owner: '核心 / 信贷 / 押品系统', access: '消费方只读', tables: 'lake_customers · lake_txn_daily · lake_repayment · lake_collateral · lake_relations' },
+  { key: 'external', layer: '外部引入', owner: '数据服务商采购', access: '消费方只读', tables: 'lake_filings（工商司法）· lake_news（舆情）' },
   { key: 'feature', layer: '特征', owner: '本平台', access: '消费方只读', tables: 'lake_features' },
   { key: 'model', layer: '模型与线索', owner: '本平台', access: '消费方只读 + 回写 consumed', tables: 'lake_models · lake_signals' },
   { key: 'app', layer: '工单与留痕', owner: '工小策', access: '本平台不访问', tables: 'app_orders · app_runs · app_inbox · app_audit · app_guardrail_hits' },

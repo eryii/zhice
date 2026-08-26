@@ -4,6 +4,16 @@
  * 真实数仓不是这样——每天落一批新的 raw，特征跟着重算，模型重新打分，
  * 线索池持续有新的进来。这个作业把那件事补上。
  *
+ * 一个批次里其实是两条链路，来源域不同（见 core/lake/domains.js）：
+ *
+ *   行内自有   核心/信贷/押品系统 T+1 落库：逐日流水、还款、押品估值。
+ *              必须确定性生成——特征全是在它们上面做窗口聚合，随机化会让
+ *              模型分值失去可比性。
+ *   外部引入   向服务商采购或对接：工商司法、舆情。它们是文本型事实，
+ *              不进特征窗口，所以可以交给模型写得像真的。
+ *              真实世界里这一步还有主体匹配（外部数据带的是公司名与统一社会
+ *              信用代码，不是行内客户号）——这里数据是自造的，跳过了那一环。
+ *
  * 与按钮的分工：
  *   按钮   全量重建（清空 + 生成 N 个月历史），换一套参数或重置时用
  *   本作业 增量：只生成「今天」这一天的 raw，追加进事实表，
@@ -137,7 +147,9 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
   const custById = new Map(customers.map((c) => [c.id, c]));
   const richNews = await enrichNews(news, custById, log);
 
+  /* 行内：系统落库 */
   if (txn.length) await writeRows('lake_txn_daily', txn, 'upsert');
+  /* 外部：供应商推送 */
   if (richNews.length) await writeRows('lake_news', richNews, 'insert');
   if (filings.length) await writeRows('lake_filings', filings, 'insert');
 
@@ -163,7 +175,8 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
     txn: txn.length, news: richNews.length, filings: filings.length,
     features: featureRows.length, models: modelRuns.length, signals: toWrite.length,
   };
-  log.info?.(`[lake] 日更批次 ${batch}：流水 ${out.txn} · 舆情 ${out.news}${isLLMReady() ? '（模型改写）' : ''} · 工商 ${out.filings}`
-    + ` · 特征 ${out.features} 户 · 线索 ${out.signals} 条`);
+  log.info?.(`[lake] 日更批次 ${batch}｜行内：流水 ${out.txn}`
+    + `｜外部：舆情 ${out.news}${isLLMReady() ? '（模型改写）' : ''} · 工商 ${out.filings}`
+    + `｜加工：特征 ${out.features} 户 · 线索 ${out.signals} 条`);
   return out;
 }

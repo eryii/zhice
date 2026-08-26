@@ -17,6 +17,7 @@ import {
 import { generateLake, LAKE_PRESETS } from '../lake/generator.js';
 import { generateFacts } from '../lake/facts.js';
 import { buildFeatures } from '../../core/lake/features.js';
+import { TABLE_DOMAIN, DOMAIN_LABEL } from '../../core/lake/domains.js';
 import { runScoring } from '../lake/pipeline.js';
 import { PageHeader } from '../../components/Common.jsx';
 import { ActionIcon } from '../../icons.jsx';
@@ -179,6 +180,8 @@ export default function Lake() {
       key: t,
       table: t,
       layer: t.startsWith('lake_') ? '本平台' : '工小策',
+      domain: TABLE_DOMAIN[t]?.domain || null,
+      from: TABLE_DOMAIN[t]?.from || null,
       rows: n,
     }))
     : [];
@@ -320,6 +323,21 @@ export default function Lake() {
                 render: (v) => <Tag color={v === '本平台' ? 'cyan' : 'default'}>{v}</Tag>,
               },
               { title: '表', dataIndex: 'table', render: (v) => <code className="mono">{v}</code> },
+              {
+                title: '来源',
+                dataIndex: 'domain',
+                width: 190,
+                render: (d, row) => (d
+                  ? (
+                    <span>
+                      <Tag color={d === 'external' ? 'orange' : d === 'derived' ? 'purple' : 'blue'}>
+                        {DOMAIN_LABEL[d]}
+                      </Tag>
+                      <span className="muted" style={{ fontSize: 11.5 }}>{row.from}</span>
+                    </span>
+                  )
+                  : <span className="muted">—</span>),
+              },
               {
                 title: '行数',
                 dataIndex: 'rows',
