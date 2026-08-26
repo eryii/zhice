@@ -25,6 +25,7 @@ import {
 } from './ports.js';
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
+import { sellableTo, productById } from './lake/products.js';
 import { getLLMConfig } from './llm.js';
 import { routeAssignee, escalationChain, profile } from './org.js';
 
@@ -98,6 +99,42 @@ const RK_PLAYBOOK = {
     { title: '尽调完成前对账户非柜面交易实施限额管控', owner: '运营主管', priority: '中' },
   ],
 };
+
+/* 规则层：模型可以从可售清单里挑，但不能突破准入。
+   越界的产品剔除并留痕——这一层的存在，是「让模型选产品」在银行语境下
+   站得住的前提。没有它，agent 说什么就是什么。 */
+function vetProducts(names, customer, spanEvents) {
+  const sellable = sellableTo(customer);
+  const ok = [];
+  const rejected = [];
+  (names || []).forEach((n) => {
+    const hit = sellable.find((p) => p.name === n || p.id === n);
+    if (hit) ok.push(hit.name); else rejected.push(n);
+  });
+  if (rejected.length && spanEvents) {
+    spanEvents.push({
+      time: Date.now(),
+      name: 'advice.product_rejected',
+      payload: `越出可售清单，已剔除：${rejected.join('、')}`,
+    });
+  }
+  return { ok, rejected };
+}
+
+/** agent 自己产出的建议——校验产品准入后采用。缺行动项才回落到 playbook。 */
+function adviceFromAgent(scene, customer, agentAdvice, spanEvents) {
+  if (!agentAdvice || !agentAdvice.actions.length) return null;
+  const { ok } = vetProducts(agentAdvice.products, customer, spanEvents);
+  const est = ok.reduce((m, n) => Math.max(m, productById(n)?.value || 0), 0);
+  return {
+    actions: agentAdvice.actions,
+    script: agentAdvice.script,
+    products: ok,
+    successProb: null,
+    estValue: scene.engine === 'mk' ? (est || null) : null,
+    from: 'agent',
+  };
+}
 
 function buildAdvice(scene, customer, analysis, script) {
   const high = ['红', '橙'].includes(script.level);
@@ -503,14 +540,18 @@ export async function run(sceneCode, opts = {}) {
         要点数: analysis.points.length,
       };
 
-      /* ── ③ 建议 ── */
-      advice = buildAdvice(scene, customer, analysis, script);
+      /* ── ③ 建议 ──
+         agent 产出的建议优先（它和分析共享同一份上下文，本来就是一件事）；
+         产品经规则层校验准入。没跑 agent 或它没给行动项时，回落到 playbook。 */
+      advice = adviceFromAgent(scene, customer, analysis.advice, s.events)
+        || buildAdvice(scene, customer, analysis, script);
       const cap = cfg(node, 'maxActions');
       if (advice.actions.length > cap) advice.actions = advice.actions.slice(0, cap);
       // 三段共用同一个 span，attrs 必须累加——直接赋值会把取数与分析的属性抹掉
       s.attrs = {
         ...s.attrs,
         行动项: advice.actions.length,
+        建议来源: advice.from === 'agent' ? '模型产出（产品经准入校验）' : '场景 playbook',
         匹配产品: (advice.products || []).join('、') || '—',
       };
     }

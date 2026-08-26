@@ -75,8 +75,15 @@ const OUTPUT_CONTRACT = `
   "points": [
     { "text": "分析要点", "evidence": { "field": "该要点依据的数据字段名", "value": "该字段的取值" } }
   ]
+  ],
+  "actions": [
+    { "title": "具体行动项", "owner": "客户经理|风控专员|信贷审查|反洗钱岗|运营主管", "priority": "紧急|高|中" }
+  ],
+  "products": ["产品名称，必须取自 product_match 返回的可售清单，没调过该工具就给空数组"],
+  "script": "面向客户的沟通话术；风控类场景给 null"
 }
-points 给 2-4 条。evidence.field 必须取自下文「可引用字段」列表，不得杜撰。`;
+points 给 2-4 条，actions 给 1-3 条。evidence.field 必须取自下文「可引用字段」列表，不得杜撰。
+products 越界会被规则层剔除——可售清单是准入约束，不是建议范围。`;
 
 /** 把引擎传来的上下文拍平成模型能读的字段表，同时充当 evidence 的合法取值域 */
 function buildContext(req) {
@@ -191,6 +198,16 @@ export function parseAnalysis(text, skillVer) {
         : null,
     })).filter((p) => p.text),
     skillVersion: skillVer,
+    // 建议部分随分析一起产出——它们共享同一份上下文，拆成两次调用没有意义
+    advice: {
+      actions: Array.isArray(raw.actions) ? raw.actions.slice(0, 8).map((a) => ({
+        title: String(a.title || '').trim(),
+        owner: String(a.owner || '客户经理'),
+        priority: ['紧急', '高', '中'].includes(a.priority) ? a.priority : '中',
+      })).filter((a) => a.title) : [],
+      products: Array.isArray(raw.products) ? raw.products.map(String) : [],
+      script: typeof raw.script === 'string' && raw.script.trim() ? raw.script.trim() : null,
+    },
   };
 }
 

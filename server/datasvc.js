@@ -9,6 +9,7 @@
  * 全部只读、无副作用，所以将来可以交给 agent 自主决定调哪几个、调几轮。
  */
 import { query } from './db/pg.js';
+import { sellableTo } from '../src/core/lake/products.js';
 
 const money = (n) => (n == null ? '—' : `${(Number(n) / 1e4).toFixed(0)} 万`);
 
@@ -65,6 +66,19 @@ const TOOL_IMPL = {
       summary: `${rows.length} 条舆情，其中负面 ${neg.length} 条`
         + (neg.length ? `；最负面：${neg[0].title}` : ''),
       data: rows,
+    };
+  },
+
+  async product_match(id) {
+    const [c] = await query(
+      'select type, industry, rating from lake_customers where id = $1', [id],
+    );
+    if (!c) return { summary: '湖里没有这个客户', data: [] };
+    // 返回的是**可售清单**（准入结果），不是推荐——推荐由研判 agent 从中挑
+    const list = sellableTo(c);
+    return {
+      summary: `可售 ${list.length} 项：${list.map((p) => p.name).join('、') || '无'}`,
+      data: list.map((p) => ({ id: p.id, name: p.name, kind: p.kind, value: p.value, note: p.note })),
     };
   },
 
