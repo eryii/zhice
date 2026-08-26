@@ -38,57 +38,128 @@ import { chat, extractJSON, isLLMReady } from '../src/core/llm.js';
  *
  * 没配模型就原样返回模板结果——日更不能因为没有 key 就跑不动。
  */
+/* 一次批量改写：把若干条文本型事实交给模型重写标题。
+   两张外部表共用——它们的共同点是「有结构化字段但标题是模板」。 */
+async function rewriteTitles({ label, spec, rows, log }) {
+  if (!rows.length) return null;
+  const user = [spec.brief, '', rows.map((r, i) => `${i}. ${r}`).join('\n'), '',
+    '输出 {"titles": ["...", ...]}，顺序与输入一致，条数相同。'].join('\n');
+  /* 重试一次：DeepSeek 这类推理模型偶尔只吐 reasoning 而 content 为空，
+     chat() 会因此抛「模型返回内容为空」。造数不是关键路径，失败沿用模板即可，
+     但白白丢一次改写没必要——重试一次成本可忽略。 */
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const r = await chat({
+        system: '你在为银行风控演示环境生成合成数据。只输出 JSON，不要解释。',
+        user,
+        json: true,
+      });
+      const titles = extractJSON(r.text).titles;
+      if (!Array.isArray(titles)) throw new Error('返回里没有 titles 数组');
+      log.info?.(`[lake] ${label}改写 ${titles.filter(Boolean).length}/${rows.length} 条`
+        + `（in ${r.usage.input} / out ${r.usage.output} tokens`
+        + `${attempt ? `，第 ${attempt + 1} 次尝试` : ''}）`);
+      return titles;
+    } catch (e) {
+      if (attempt === 1) {
+        log.warn?.(`[lake] ${label}改写失败，沿用模板：${e.message}`);
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/* 只改写负面舆情：它们是驱动风险信号的那部分，也是模板痕迹最刺眼的地方
+   （「X被曝涉诉」翻来覆去）。正面的多数是「中标新项目」这类，不进风险判定，
+   改不改没人看。 */
 async function enrichNews(news, custById, log) {
   if (!news.length || !isLLMReady()) return news;
-
-  /* 只改写负面舆情：它们是驱动风险信号的那部分，也是模板痕迹最刺眼的地方
-     （「X被曝涉诉」翻来覆去）。正面的多数是「中标新项目」这类，改不改无所谓。
-     一天两百多条里负面通常几十条，取分数最低的 15 条——一次调用够用，
-     token 花费可控。 */
-  const idx = news
-    .map((n, k) => ({ n, k }))
+  const idx = news.map((n, k) => ({ n, k }))
     .filter((x) => Number(x.n.sentiment) < 0)
     .sort((a, b) => Number(a.n.sentiment) - Number(b.n.sentiment))
     .slice(0, 15);
   if (!idx.length) return news;
 
-  const items = idx.map((x, i) => {
-    const c = custById.get(x.n.customer_id) || {};
-    return `${i}. ${c.name || x.n.customer_id}（${c.industry || '行业未知'}，评级 ${c.rating || '—'}）`
-      + `｜情感分 ${x.n.sentiment}｜原标题：${x.n.title}`;
-  }).join('\n');
+  const titles = await rewriteTitles({
+    label: '舆情',
+    log,
+    spec: {
+      brief: [
+        '下面每行是一条待改写的负面舆情。为每条写一个更像真实财经新闻的标题：',
+        '· 贴合该公司所在行业的真实风险事件',
+        '· 情感分越低写得越严重',
+        '· 不超过 30 字，写具体事件，不要用「被曝」「疑似」这类含糊措辞',
+      ].join('\n'),
+    },
+    rows: idx.map((x) => {
+      const c = custById.get(x.n.customer_id) || {};
+      return `${c.name || x.n.customer_id}（${c.industry || '行业未知'}，评级 ${c.rating || '—'}）`
+        + `｜情感分 ${x.n.sentiment}｜原标题：${x.n.title}`;
+    }),
+  });
+  if (!titles) return news;
 
-  const user = [
-    '下面每行是一条待改写的负面舆情。为每条写一个更像真实财经新闻的标题：',
-    '· 贴合该公司所在行业的真实风险事件',
-    '· 情感分越低写得越严重',
-    '· 不超过 30 字，写具体事件，不要用「被曝」「疑似」这类含糊措辞',
-    '',
-    items,
-    '',
-    '输出 {"titles": ["...", ...]}，顺序与输入一致，条数相同。',
-  ].join('\n');
+  const out = news.slice();
+  idx.forEach((x, i) => {
+    const t = titles[i];
+    if (typeof t === 'string' && t.trim()) out[x.k] = { ...x.n, title: t.trim().slice(0, 60) };
+  });
+  return out;
+}
 
-  try {
-    const r = await chat({
-      system: '你在为银行风控演示环境生成合成舆情标题。只输出 JSON，不要解释。',
-      user,
-      json: true,
-    });
-    const titles = extractJSON(r.text).titles;
-    if (!Array.isArray(titles)) return news;
-    const out = news.slice();
-    idx.forEach((x, i) => {
-      const t = titles[i];
-      if (typeof t === 'string' && t.trim()) out[x.k] = { ...x.n, title: t.trim().slice(0, 60) };
-    });
-    log.info?.(`[lake] 舆情改写 ${titles.filter(Boolean).length}/${idx.length} 条`
-      + `（in ${r.usage.input} / out ${r.usage.output} tokens）`);
-    return out;
-  } catch (e) {
-    log.warn?.(`[lake] 舆情改写失败，沿用模板：${e.message}`);
-    return news;
+/* 工商司法比舆情更该改：原来的标题是「公司名 + 类型 + 记录」，
+   没有案由、没有阶段、没有对手方——风控上等于没有信息，而 amount 与 severity
+   明明有值却跟标题完全不呼应。而且司法涉诉、股权冻结、失信是比舆情权重更高的
+   硬信号，工单的「判定依据」直接引用它们。
+   按严重度取最高的若干条改写。 */
+async function enrichFilings(filings, custById, log) {
+  if (!filings.length || !isLLMReady()) return filings;
+  /* 按类型分层取样，不能只按严重度排前 N：失信天然全是 5 级，一取前 15 就把
+     名额占满，司法、股权冻结、行政处罚一条都轮不上，界面上仍是一片模板。
+     改成各类型轮流取（组内按严重度降序），保证每种事项都有真内容。
+     40 条的输出约一千 token，在 maxTokens 之内。 */
+  const byType = new Map();
+  filings.forEach((f, k) => {
+    if (!byType.has(f.type)) byType.set(f.type, []);
+    byType.get(f.type).push({ f, k });
+  });
+  byType.forEach((g) => g.sort((a, b) => Number(b.f.severity) - Number(a.f.severity)));
+
+  const idx = [];
+  const groups = [...byType.values()];
+  for (let round = 0; idx.length < 40; round += 1) {
+    const before = idx.length;
+    groups.forEach((g) => { if (g[round] && idx.length < 40) idx.push(g[round]); });
+    if (idx.length === before) break;   // 所有组都取完了
   }
+
+  const titles = await rewriteTitles({
+    label: '工商司法',
+    log,
+    spec: {
+      brief: [
+        '下面每行是一条待改写的工商 / 司法 / 行政处罚记录。为每条写一个具体的事项标题：',
+        '· 写清案由或事项（如买卖合同纠纷、环保超标排放、股权质押冻结），不要只写「司法记录」',
+        '· 与给定的类型、涉案金额、严重度相符；严重度越高事项越重',
+        '· 行政处罚写违规事由，司法写案由与阶段，股权冻结写冻结比例或原因',
+        '· 不超过 30 字',
+      ].join('\n'),
+    },
+    rows: idx.map((x) => {
+      const c = custById.get(x.f.customer_id) || {};
+      return `${c.name || x.f.customer_id}（${c.industry || '行业未知'}）`
+        + `｜类型 ${x.f.type}｜涉案金额 ${x.f.amount} 万｜严重度 ${x.f.severity}/5`;
+    }),
+  });
+  if (!titles) return filings;
+
+  const out = filings.slice();
+  idx.forEach((x, i) => {
+    const t = titles[i];
+    if (typeof t === 'string' && t.trim()) out[x.k] = { ...x.f, title: t.trim().slice(0, 60) };
+  });
+  return out;
 }
 
 /** 湖里现有的客户与关系——增量作业不造新客户，只给存量客户添新事实 */
@@ -145,7 +216,11 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
       ({ customer_id, filing_date, type, title, amount, severity }));
 
   const custById = new Map(customers.map((c) => [c.id, c]));
-  const richNews = await enrichNews(news, custById, log);
+  // 两张外部表并行改写——互不依赖，没必要排队
+  const [richNews, richFilings] = await Promise.all([
+    enrichNews(news, custById, log),
+    enrichFilings(filings, custById, log),
+  ]);
 
   /* 行内：系统落库。逐日流水主键是 (customer_id, dt)，重跑直接覆盖 */
   if (txn.length) await writeRows('lake_txn_daily', txn, 'upsert');
@@ -156,7 +231,7 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
   await query('delete from lake_news where published_at::date = $1::date', [batch]);
   await query('delete from lake_filings where filing_date::date = $1::date', [batch]);
   if (richNews.length) await writeRows('lake_news', richNews, 'insert');
-  if (filings.length) await writeRows('lake_filings', filings, 'insert');
+  if (richFilings.length) await writeRows('lake_filings', richFilings, 'insert');
 
   /* ---- 2. 特征重算 + 模型打分 ---- */
   const facts = await loadFacts();
@@ -177,11 +252,11 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
   if (toWrite.length) await writeRows('lake_signals', toWrite, 'upsert');
 
   const out = {
-    txn: txn.length, news: richNews.length, filings: filings.length,
+    txn: txn.length, news: richNews.length, filings: richFilings.length,
     features: featureRows.length, models: modelRuns.length, signals: toWrite.length,
   };
   log.info?.(`[lake] 日更批次 ${batch}｜行内：流水 ${out.txn}`
-    + `｜外部：舆情 ${out.news}${isLLMReady() ? '（模型改写）' : ''} · 工商 ${out.filings}`
+    + `｜外部：舆情 ${out.news}${isLLMReady() ? '（模型改写）' : ''} · 工商 ${out.filings}${isLLMReady() ? '（模型改写）' : ''}`
     + `｜加工：特征 ${out.features} 户 · 线索 ${out.signals} 条`);
   return out;
 }
