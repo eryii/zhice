@@ -26,7 +26,7 @@ import {
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { sellableTo, productById } from './lake/products.js';
-import { runSubAgent, runSubAgents } from './subagent.js';
+import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
 import { getLLMConfig } from './llm.js';
 import { routeAssignee, escalationChain, profile } from './org.js';
 
@@ -238,7 +238,7 @@ export async function run(sceneCode, opts = {}) {
 
   // 同类节点可多实例，用出现次数区分职责（第二个分析员做交叉复核）
   const seen = {};
-  let priorConclusion = null;
+  let priorLevel = null;
 
   for (const node of flow) {
     const agentId = node.type;
@@ -516,23 +516,58 @@ export async function run(sceneCode, opts = {}) {
         };
       }
       /* 第二个及以后的分析员执行交叉复核：结论分歧则下调置信度并留痕 */
-      if (nth > 1 && priorConclusion) {
-        const agree = analysis.conclusion === priorConclusion;
+      /* ---------- 独立复核（verification subagent） ----------
+       * 开关打开时另派一个复核子智能体：它有自己的会话，看不到主 agent 的推理过程，
+       * 只拿到结论与依据，提示词让它倾向于挑毛病——一个只会点头的复核者没有价值。
+       * 分歧时把置信度压到默认门禁 0.6 以下，由既有的第 4 条合规规则转人工，
+       * 而不是自己再造一条转人工的路径。 */
+      if (cfg(node, 'crossCheck') && analysis && !analysis.degraded) {
+        const v = await verifyConclusion({
+          subject: customer,
+          primary: analysis,
+          tools: ['customer_profile', 'credit_exposure', 'collateral'],
+          onEvent: (e) => s.events.push({ time: Date.now() - t0, ...e }),
+        });
+        if (v) {
+          const agree = v.agree && v.level === analysis.riskLevel;
+          analysis.crossCheck = { agree, by: 'subagent', level: v.level, reason: v.reason };
+          if (agree) {
+            s.events.push({ time: Date.now() - t0, name: 'verify.agreed', payload: `复核认同：${v.reason}` });
+          } else {
+            analysis.confidence = Math.min(analysis.confidence, 0.5);
+            s.events.push({
+              time: Date.now() - t0,
+              name: 'verify.diverged',
+              payload: `复核判 ${v.level}（原判 ${analysis.riskLevel}）：${v.reason}｜置信度压至 0.5，将转人工`,
+            });
+          }
+          s.attrs['独立复核'] = agree ? `一致（${v.level}）` : `分歧（复核判 ${v.level}）`;
+        } else {
+          s.attrs['独立复核'] = '未启用或未给出结论';
+        }
+      }
+
+      /* 同一场景配了多个研判节点时的交叉复核。
+         原来比的是 analysis.conclusion === priorConclusion——两次大模型生成做
+         全字符串相等，几乎永远为假，等于永远判分歧、永远扣分。改成比风险等级，
+         那才是决策相关的维度。 */
+      if (nth > 1 && priorLevel) {
+        const agree = analysis.riskLevel === priorLevel;
         if (agree) {
           analysis.crossCheck = { agree: true };
           s.events.push({ time: Date.now() - t0, name: 'crosscheck.agreed', payload: '交叉复核结论一致' });
         } else {
           analysis.confidence = Math.max(0.3, analysis.confidence - 0.15);
-          analysis.crossCheck = { agree: false, prior: priorConclusion.slice(0, 60) };
+          analysis.crossCheck = { agree: false, prior: priorLevel };
           s.events.push({
             time: Date.now() - t0,
             name: 'crosscheck.diverged',
-            payload: '与前序分析结论不一致，置信度下调 0.15',
+            payload: `与前序研判等级不一致（${priorLevel} vs ${analysis.riskLevel}），置信度下调 0.15`,
           });
         }
         s.attrs['交叉复核'] = agree ? '一致' : '分歧';
       }
-      priorConclusion = analysis.conclusion;
+      priorLevel = analysis.riskLevel;
 
       s.attrs = {
         ...s.attrs,

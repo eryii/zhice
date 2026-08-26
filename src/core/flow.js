@@ -216,6 +216,12 @@ export const NODE_CONFIG = {
       hint: 'ReAct 循环最多跑几轮。这是三类护栏里的 action-chain limit——'
         + '没有上限的 agent 循环是生产事故的温床',
     },
+    crossCheck: {
+      label: '独立复核', type: 'switch', def: false,
+      hint: '研判完成后另派一个复核子智能体独立质疑结论。'
+        + '分歧时置信度压到门禁以下，由既有的置信度规则转人工——'
+        + '相当于双人复核，高风险场景建议打开',
+    },
     requireEvidence: {
       label: '要点必须携带依据', type: 'switch', def: true,
       hint: '关闭后审查员不再因缺少 evidence 下调置信度',

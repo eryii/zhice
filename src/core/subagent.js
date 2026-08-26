@@ -129,3 +129,78 @@ export async function runSubAgents(items, fn) {
   }
   return out;
 }
+
+/* ---------- 复核子智能体（verification subagent） ----------
+ *
+ * Anthropic 把它单列为有效模式，理由是「验证天然只需要极少的上下文传递」——
+ * 复核者不需要重走一遍取数，只需要拿到结论与依据，独立判断站不站得住。
+ *
+ * 关键在于**独立**：它有自己的会话，看不到主 agent 的推理过程，只看结论与依据。
+ * 而且提示词让它倾向于挑毛病——一个只会点头的复核者没有价值。
+ */
+export async function verifyConclusion({ subject, primary, tools, maxSteps = 2, onEvent }) {
+  if (!agentLoopAvailable()) return null;
+
+  const evidenceLines = (primary.points || [])
+    .map((pt) => `- ${pt.text}${pt.evidence ? `（依据 ${pt.evidence.field} = ${pt.evidence.value}）` : '（无依据）'}`)
+    .join('\n');
+
+  const messages = [
+    {
+      role: 'system',
+      content: `你是独立复核员。有人给出了一份风险判定，你的任务是**质疑它**，而不是附和。
+可以调取数工具自行核对。只输出一个 JSON：
+{ "level": "红|橙|黄|绿，你自己独立判断的等级",
+  "agree": true 或 false，是否认同原判定,
+  "reason": "一句话说明理由；不认同时必须指出具体哪一点站不住" }`,
+    },
+    {
+      role: 'user',
+      content: [
+        `【对象】${subject ? `${subject.name}（${subject.id}）` : '—'}`,
+        `【原判定】等级 ${primary.riskLevel}，置信 ${primary.confidence}`,
+        `【原结论】${primary.conclusion}`,
+        '【原依据】',
+        evidenceLines || '- （未给出依据）',
+        '',
+        '请独立核对后给出你的判断。',
+      ].join('\n'),
+    },
+  ];
+
+  const schemas = toolSchemas(tools, TOOLS);
+  for (let r = 0; r < maxSteps; r += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const step = await agentStep({ messages, tools: schemas });
+    if (step.error) { onEvent?.({ name: 'verify.error', payload: step.error }); return null; }
+    messages.push(step.raw);
+
+    if (!step.toolCalls.length) {
+      try {
+        const raw = extractJSON(step.text);
+        return {
+          level: LEVELS.includes(raw.level) ? raw.level : primary.riskLevel,
+          agree: raw.agree !== false,
+          reason: String(raw.reason || '').trim() || '未说明理由',
+          rounds: r + 1,
+        };
+      } catch (e) {
+        onEvent?.({ name: 'verify.parse_failed', payload: e.message });
+        return null;
+      }
+    }
+
+    for (const call of step.toolCalls) {
+      const tname = call.function?.name;
+      if (!tools.includes(tname)) {
+        messages.push({ role: 'tool', tool_call_id: call.id, content: `未授权的工具：${tname}` });
+        continue;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      const q = await dataQuery(tname, subject ? subject.id : null);
+      messages.push({ role: 'tool', tool_call_id: call.id, content: q.summary });
+      onEvent?.({ name: 'verify.action', payload: `复核第 ${r + 1} 轮 → ${tname}：${q.summary}` });
+    }
+  }
+  return null;
+}
