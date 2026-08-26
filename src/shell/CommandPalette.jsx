@@ -87,7 +87,6 @@ export function CommandPalette({ open, onClose }) {
 
     const actions = [
       { key: 'a-settings', icon: <PageIcon name="settings" />, label: '打开设置', sub: '外观 / 数据源 / 演示', to: '/settings' },
-      { key: 'a-demo', icon: <ActionIcon name="demo" />, label: '打开演示控制台', sub: '设置 → 演示与数据', to: '/settings?tab=demo' },
       { key: 'a-theme', icon: <ActionIcon name="appearance" />, label: '切换深浅主题', sub: '外观', run: () => {
         const cur = store.state.settings.theme;
         const isDark = cur === 'dark' || (cur === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);

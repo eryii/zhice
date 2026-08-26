@@ -9,7 +9,7 @@ import { fmtMoney, fmtTime, sum } from '../core/format.js';
 import { PageHeader, StatTile, EmptyState } from '../components/Common.jsx';
 import { LineChart, BarChart } from '../components/Charts.jsx';
 import { ENGINE_COLOR } from '../theme.js';
-import { ActionIcon, ENGINE_ICON } from '../icons.jsx';
+import { ActionIcon, PageIcon, ENGINE_ICON } from '../icons.jsx';
 import { staggerContainer, staggerItem, useMotionPrefs } from '../shell/MotionProvider.jsx';
 
 const ACTIVE = ['NEW', 'WORKING', 'ESCALATED'];
@@ -162,7 +162,7 @@ export default function Dashboard() {
         icon="dashboard"
         title="驾驶舱"
         desc={`数据范围${SCOPE_LABEL[role.scope]} · 截至 ${fmtTime(Date.now())}`}
-        extra={<Button icon={<ActionIcon name="demo" />} onClick={() => nav('/settings?tab=demo')}>演示控制台</Button>}
+        extra={<Button icon={<PageIcon name="scenes" />} onClick={() => nav('/scenes')}>场景中心</Button>}
       />
 
       {groups.map(([title, key, tiles]) => (

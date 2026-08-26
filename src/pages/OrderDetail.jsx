@@ -36,7 +36,7 @@ export default function OrderDetail() {
       <Result
         status="404"
         title="工单不存在"
-        subTitle={`没有找到 ${id}——可能已被「一键重置」清掉了`}
+        subTitle={`没有找到 ${id}——可能已被「清空平台业务数据」清掉了`}
         extra={<Button type="primary" onClick={() => nav('/inbox')}>返回收件箱</Button>}
       />
     );

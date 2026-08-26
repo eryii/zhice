@@ -126,6 +126,22 @@ export function registerDataRoutes(app) {
     }
   });
 
+  /* ---------- 看一条未消费信号但**不**领走 ----------
+   * 试运行用。与 claim 的区别只有一个：不写 consumed。
+   * 这样预览看到的和正式跑的是同一条，评测结果才有可比性。 */
+  app.post('/api/db/signals/peek', async (req, reply) => {
+    const { scene, customerId } = req.body || {};
+    if (!scene) return reply.code(400).send({ error: '缺少 scene' });
+    const rows = await query(
+      `select * from lake_signals
+        where scene_code = $1 and consumed = false
+          and ($2::text is null or customer_id = $2)
+        order by score desc nulls last, occurred_at desc limit 1`,
+      [scene, customerId || null],
+    );
+    return rows[0] || null;
+  });
+
   /* ---------- 各场景还剩多少条未消费信号 ---------- */
   app.get('/api/db/signals/backlog', async () => {
     const rows = await query(

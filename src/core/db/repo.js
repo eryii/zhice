@@ -255,11 +255,10 @@ export const pushEval = (e, f) => push('app_evals', [map.evalCase.toRow(e)], '�
  * 感知：从信号事实表里领一条未消费的信号
  * 这是「从工小数（行内数据湖与用数平台）拿数据」的落点——不再读写死的剧本
  * ============================================================ */
-export async function claimSignal(sceneCode, customerId) {
-  // 挑选与标记已消费在服务端是一条语句，两个并发的场景执行不会领到同一条
-  const sig = await apiPost('/api/db/signals/claim', { scene: sceneCode, customerId });
+/* 行 → 信号对象。claim 与 peek 共用，两条路径拿到的形状必须一致，
+   否则试运行看到的字段和正式跑的不是一回事。 */
+function toSignal(sig) {
   if (!sig) return null;
-
   return {
     id: sig.id,
     customer: sig.customer_id,
@@ -275,6 +274,16 @@ export async function claimSignal(sceneCode, customerId) {
     modelFeatures: sig.features || {},
     ...(sig.payload || {}),
   };
+}
+
+export async function claimSignal(sceneCode, customerId) {
+  // 挑选与标记已消费在服务端是一条语句，两个并发的场景执行不会领到同一条
+  return toSignal(await apiPost('/api/db/signals/claim', { scene: sceneCode, customerId }));
+}
+
+/** 看一条但不领走——试运行用 */
+export async function peekSignal(sceneCode, customerId) {
+  return toSignal(await apiPost('/api/db/signals/peek', { scene: sceneCode, customerId }));
 }
 
 /** 工小数里各场景还剩多少条未消费信号 */

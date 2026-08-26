@@ -13,7 +13,7 @@ import {
 } from 'antd';
 import { motion, AnimatePresence } from 'motion/react';
 import { useStore, store, SKILL_LIFECYCLE } from '../core/store.js';
-import { AGENTS, SCENARIO_SCRIPTS, KNOWLEDGE } from '../core/seed.js';
+import { AGENTS, KNOWLEDGE } from '../core/seed.js';
 import { on } from '../core/bus.js';
 import { run, confirmPending, preview } from '../core/engine.js';
 import { fmtDur, fmtDate, fmtTime } from '../core/format.js';
@@ -27,9 +27,6 @@ import { ALL_MODELS, MODEL_KIND_LABEL } from '../core/lake/modelConfig.js';
 import { PageIcon, ActionIcon } from '../icons.jsx';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
 
-const SCENARIO_NAME = {
-  normal: '正常', highrisk: '高风险', guardrail: '触发合规检查', timeout: 'AI 超时降级',
-};
 const COMPLIANCE_DIMS = ['合规性', '依据可溯'];
 
 /** cron → 中文描述。只覆盖本项目用到的两种写法，覆盖不了就原样显示 */
@@ -147,9 +144,6 @@ function FlowTab({ scene, skill, editable = true }) {
   const { message } = AntApp.useApp();
   const { enabled, dur } = useMotionPrefs();
 
-  const scripts = SCENARIO_SCRIPTS[scene.code] || {};
-  const scenKeys = Object.keys(scripts);
-  const [scenario, setScenario] = useState(scenKeys[0] || 'normal');
   const [flow, setFlow] = useState(() => normalizeFlow(scene));
   const [statuses, setStatuses] = useState({});
   // 每个节点的实时日志：nid → 事件数组。跑完之后不清空，点节点还能回看
@@ -193,14 +187,15 @@ function FlowTab({ scene, skill, editable = true }) {
     setResult(null);
     setStatuses({});
     try {
-      const res = await run(scene.code, {
-        scenario: scenario === '__lead__' ? 'normal' : scenario,
-        fromLeads: scenario === '__lead__',
-        source: 'scene',
-      });
+      // 信号来自工小数的队列，按模型分值取最高的一条；没有就明确报出来
+      const res = await run(scene.code, { fromLeads: true, source: 'scene' });
       setResult({ ...res.run, _orderId: res.order?.id });
     } catch (e) {
-      message.error(`运行失败：${e.message}`);
+      if (e.code === 'NO_SIGNAL') {
+        message.warning({ content: e.message, duration: 6 });
+      } else {
+        message.error(`运行失败：${e.message}`);
+      }
     } finally {
       setRunning(false);
     }
@@ -209,20 +204,9 @@ function FlowTab({ scene, skill, editable = true }) {
   return (
     <>
       <Space wrap style={{ marginBottom: 6, width: '100%' }}>
-        {scenKeys.length > 1 && (
-          <>
-            <span className="muted" style={{ fontSize: 12.5 }}>剧本</span>
-            <Select
-              value={scenario}
-              onChange={setScenario}
-              style={{ width: 200 }}
-              options={[
-                ...scenKeys.map((k) => ({ value: k, label: SCENARIO_NAME[k] || k })),
-                { value: '__lead__', label: '模型线索队列（按分值）' },
-              ]}
-            />
-          </>
-        )}
+        <span className="muted" style={{ fontSize: 12.5 }}>
+          信号取自工小数的模型线索队列，按分值最高的一条
+        </span>
         <Tag color="blue">Skill v{skill ? skill.active : '—'}</Tag>
         {scene.intervention && (
           <Tag color="gold">
@@ -632,11 +616,10 @@ function SkillPanel({ scene, skill, editable = true }) {
               onClick={async () => {
                 setPreviewing(true);
                 try {
-                  setPreviewOut(await preview(
-                    scene.code, current,
-                    scene.code === 'RK-01' ? 'highrisk' : 'normal',
-                    dirty ? promptText : null,
-                  ));
+                  // 试运行拿的是队列里那条真实信号（不消费），和正式跑的是同一条
+                  setPreviewOut(await preview(scene.code, current, dirty ? promptText : null));
+                } catch (e) {
+                  message.warning({ content: e.message, duration: 6 });
                 } finally {
                   setPreviewing(false);
                 }

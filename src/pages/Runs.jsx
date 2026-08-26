@@ -8,7 +8,6 @@ import { ActionIcon } from '../icons.jsx';
 
 const SOURCE_LABEL = {
   cron: '定时调度',
-  console: '演示控制台',
   canvas: '场景配置',
   scene: '场景配置',
   scheduler: '调度中心',

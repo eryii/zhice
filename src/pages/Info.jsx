@@ -321,7 +321,7 @@ export default function Info() {
           <li>切换客户经理 → 收件箱切至移动端视图，查看一线接单形态</li>
         </ol>
         <div style={{ marginTop: 14 }}>
-          <a onClick={() => nav('/settings?tab=demo')} style={{ cursor: 'pointer' }}>前往演示控制台 →</a>
+          <a onClick={() => nav('/scenes')} style={{ cursor: 'pointer' }}>前往场景中心 →</a>
         </div>
       </Card>
       </main>

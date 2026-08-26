@@ -23,7 +23,7 @@ import {
   invokeModel, graphQuery, deliver, fedCompute, dataQuery, buildAnalysis,
   agentLoopAvailable, toolSchemas, buildAgentMessages, agentStep, parseAnalysis,
 } from './ports.js';
-import { claimSignal, isRemote } from './db/repo.js';
+import { claimSignal, peekSignal } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { sellableTo, productById } from './lake/products.js';
 import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
@@ -174,30 +174,26 @@ function buildAdvice(scene, customer, analysis, script) {
 const pendingConfirms = {}; // runId -> resolve
 
 export async function run(sceneCode, opts = {}) {
-  const scenarioKey = opts.scenario || 'normal';
   const scene = store.scene(sceneCode);
   if (!scene || !scene.impl) throw new Error(`场景未实现：${sceneCode}`);
 
-  const scripts = SEED.SCENARIO_SCRIPTS[sceneCode] || {};
-  const fallback = JSON.parse(JSON.stringify(
-    scripts[scenarioKey] || scripts.normal || scene.wizardScript
-    || { customer: null, level: '绿', title: `${scene.name} 信号命中`, detail: scene.signal },
-  ));
-
-  // 接了工小数就真的去它的信号事实表里领一条未消费的信号；
-  // 领不到（或本地模式）才回落到内置剧本，保证断网也能演示。
-  let script = fallback;
-  let signalFromLake = null;
-  if (isRemote() && !opts.forceScript) {
-    try {
-      // fromLeads：不限定客户，直接取模型线索队列里分值最高的一条
-      const target = opts.fromLeads ? null : (opts.customerId || fallback.customer);
-      const picked = await claimSignal(sceneCode, target);
-      if (picked) { script = picked; signalFromLake = picked; }
-    } catch (e) {
-      console.warn('[engine] 从工小数取信号失败，回落到内置剧本', e);
-    }
+  /* 信号只有一个来源：工小数的信号事实表。
+     原来领不到就回落到内置剧本，为的是「断网也能演示」——但那等于凭空造一条
+     信号，跑出来的工单没有任何真实依据，演示的是一套自说自话的东西。
+     现在领不到就明说领不到：不建工单、不写台账，让人回工小数补数据。 */
+  const target = opts.fromLeads ? null : (opts.customerId || null);
+  let script = null;
+  try {
+    script = await claimSignal(sceneCode, target);
+  } catch (e) {
+    throw new Error(`从工小数取信号失败：${e.message}`);
   }
+  if (!script) {
+    const err = new Error(`${sceneCode} 没有可领取的信号——请到工小数「造数与库表」生成，或换一个场景`);
+    err.code = 'NO_SIGNAL';
+    throw err;
+  }
+  const signalFromLake = script;
 
   const skill = store.skillByScene(sceneCode);
   const skillVer = opts.skillVersion || (skill ? skill.active : '-');
@@ -211,7 +207,7 @@ export async function run(sceneCode, opts = {}) {
     id: runId, scene: sceneCode, engine: scene.engine, time: Date.now(),
     skillVersion: skillVer, source: opts.source || 'manual', status: 'running',
     durMs: 0, counts: { signals: 0, orders: 0, delivered: 0 }, degraded: false,
-    guardrails: 0, spans: [], scenario: signalFromLake ? 'lake' : scenarioKey,
+    guardrails: 0, spans: [], scenario: 'lake',
     signalId: signalFromLake ? signalFromLake.id : null,
   };
   st().runs.unshift(runRec);
@@ -228,7 +224,7 @@ export async function run(sceneCode, opts = {}) {
   };
 
   const root = span(`pipeline.run · ${sceneCode}`, 'pipeline', null);
-  root.attrs = { 'skill.version': skillVer, scenario: scenarioKey, source: runRec.source };
+  root.attrs = { 'skill.version': skillVer, 信号来源: `lake_signals · ${script.source || '—'}`, source: runRec.source };
 
   let analysis = null;
   let advice = null;
@@ -330,7 +326,7 @@ export async function run(sceneCode, opts = {}) {
          断网演示照样跑完。 */
       const allowed = cfg(node, 'tools') || defaultTools(scene);
       const maxSteps = cfg(node, 'maxSteps');
-      const useAgent = agentLoopAvailable() && !opts.forceScript;
+      const useAgent = agentLoopAvailable();
 
       /* ── ① 取数 ── */
       // 本轮真正取到的数据，按工具名归档——evidence.field 只能引用这里面的东西
@@ -868,38 +864,25 @@ export async function relatedScan(seedCustomerId, edgeTypes) {
 }
 
 /* ---------- 试运行：只产出分析预览，不落工单、不写台账 ---------- */
-export async function preview(sceneCode, skillVersion, scenarioKey, promptOverride) {
+/* ---------- 试运行：只产出分析预览，不落工单、不写台账 ----------
+ * 原来拿内置剧本当输入。剧本删掉之后改用真实信号——preview 不消费信号，
+ * 所以它看到的与正式跑的是同一条，评测结果才有可比性。 */
+export async function preview(sceneCode, skillVersion, promptOverride) {
   const scene = store.scene(sceneCode);
-  const scripts = SEED.SCENARIO_SCRIPTS[sceneCode] || {};
-  const script = JSON.parse(JSON.stringify(
-    scripts[scenarioKey || 'normal'] || scripts.normal
-    || { customer: null, level: '绿', title: `${scene.name} 信号命中`, detail: scene.signal },
-  ));
+  if (!scene) throw new Error(`场景不存在：${sceneCode}`);
+
+  const script = await peekSignal(sceneCode);
+  if (!script) {
+    const err = new Error(`${sceneCode} 没有可用信号，无法试运行——请到工小数生成数据`);
+    err.code = 'NO_SIGNAL';
+    throw err;
+  }
   const customer = script.customer ? store.customer(script.customer) : null;
-
-  // 真实模式下直接把编辑框里的提示词发给模型，改一个字输出就真的会变
-  if (getState().settings.ports.model === 'real') {
-    const skill = store.skillByScene(sceneCode);
-    const res = await invokeModel({
-      agent: 'assess', scene, customer, script, skillVer: skillVersion,
-      skillPrompt: promptOverride
-        || (skill?.versions || []).find((v) => v.version === skillVersion)?.prompt,
-    });
-    if (res.degraded) return { degraded: true, degradeReason: res.degradeReason, points: [] };
-    return res.data;
-  }
-
-  const a = buildAnalysis({ scene, customer, script, skillVer: skillVersion });
-
-  // Mock 模式下让"改一句提示词"的效果也看得见
-  if (promptOverride) {
-    if (/一句话|简短|精炼/.test(promptOverride)) a.points = a.points.slice(0, 2);
-    if (/敞口|金额/.test(promptOverride) && customer) {
-      a.conclusion += `（当前用信敞口 ${customer.exposure.used} 万）`;
-    }
-    if (/英文|English/i.test(promptOverride)) a.conclusion = `[EN] ${a.conclusion}`;
-  }
-  return a;
+  const res = await invokeModel({
+    agent: 'assess', scene, customer, script, skillVer: skillVersion,
+    skillPrompt: promptOverride,
+  });
+  return { script, customer, ...res };
 }
 
 /* ---------- SLA 超时三级升级巡检 ---------- */

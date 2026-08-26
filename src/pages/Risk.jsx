@@ -51,7 +51,7 @@ export default function Risk() {
           valueColumn="exposure"
           emptyText="本周期段暂无风险工单"
           emptyHint="去设置 → 演示与数据触发一次 RK-01 舆情推送"
-          emptyAction={<Button type="primary" size="small" onClick={() => nav('/settings?tab=demo')}>打开演示控制台</Button>}
+          emptyAction={<Button type="primary" size="small" onClick={() => nav('/scenes')}>去场景中心触发一次</Button>}
         />
       </Card>
     </>
