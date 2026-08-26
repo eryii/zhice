@@ -4,6 +4,7 @@
  *   graphQuery   —— 图谱查询
  *   deliver      —— 触达通道
  *   fedCompute   —— 隐私计算取数（工小数的用数能力）
+ *   dataQuery    —— 行内取数（同上）
  *
  * 引擎只认这几个函数签名。换真实现＝在下面每个 real* 分支里填端点，
  * 其余 3000 行业务代码一行不动。设置页 →「数据源」可逐个切换并观察系统行为。
@@ -33,6 +34,16 @@ class PortNotConfigured extends Error {
  * 它是**只读、无副作用**的能力，所以将来 agent 可以自主决定要不要调；
  * 合规检查与触达则不同，那两个有副作用，只能由外壳强制调用。
  * ============================================================ */
+let dataImpl = null;
+
+export function configureDataPort(fn) { dataImpl = fn; }
+
+/** 取一次数。未接入时明确说「未接入」，不返回假数据冒充取到了。 */
+export async function dataQuery(tool, customerId) {
+  if (!dataImpl) return { unavailable: true, summary: '用数平台未接入', data: null };
+  return dataImpl(tool, customerId);
+}
+
 let fedImpl = null;
 
 export function configureFedPort(fn) { fedImpl = fn; }

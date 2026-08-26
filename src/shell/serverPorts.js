@@ -7,7 +7,7 @@
  * 地址与请求封装复用 core/db/client.js——设置页改过的地址在那儿存着，
  * 这边要是自己再读一遍环境变量，图谱端口就会打到另一台机子上去。
  */
-import { configureGraphPort, configureFedPort } from '../core/ports.js';
+import { configureGraphPort, configureFedPort, configureDataPort } from '../core/ports.js';
 import { FED_SOURCES } from '../platform/privacy/federated.js';
 import { apiGet, apiPost } from '../core/db/client.js';
 
@@ -25,6 +25,9 @@ export async function serverHealth() {
 export function wireBrowserPorts() {
   configureGraphPort((customerId, types, depth) =>
     apiPost('/api/graph', { customerId, types, depth }));
+
+  /* 取数：浏览器不读 raw 表，打用数平台的接口 */
+  configureDataPort((tool, customerId) => apiPost('/api/data/tool', { tool, customerId }));
 
   /* 隐私计算的实现归工小数。浏览器里两个平台同仓库构建，所以直接注入函数；
      真实部署时这里换成打工小数的接口，engine 一行不用动。 */

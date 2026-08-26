@@ -1,0 +1,99 @@
+/* 工小数 · 用数平台的取数能力
+ *
+ * 工小策的研判 agent 需要什么数据，就调这里的一个工具。分层约束在这一层落地：
+ * **只有用数平台读 raw 表**——lake_txn_daily / lake_repayment / lake_collateral /
+ * lake_filings / lake_news 这五张事实表（约 5 万行）此前造出来就躺在那儿，
+ * 工小策从湖里只取过一条信号和一份客户名录，事实表一行没读过。
+ *
+ * 每个工具返回 { summary, data }：summary 进 Trace 给人看，data 进模型上下文。
+ * 全部只读、无副作用，所以将来可以交给 agent 自主决定调哪几个、调几轮。
+ */
+import { query } from './db/pg.js';
+
+const money = (n) => (n == null ? '—' : `${(Number(n) / 1e4).toFixed(0)} 万`);
+
+const TOOL_IMPL = {
+  async customer_profile(id) {
+    const [c] = await query(
+      `select id, name, type, industry, rating, org, manager, reg_year, tags
+         from lake_customers where id = $1`, [id],
+    );
+    if (!c) return { summary: '湖里没有这个客户', data: null };
+    return {
+      summary: `${c.name}｜${c.industry}｜评级 ${c.rating}｜${c.org}`,
+      data: c,
+    };
+  },
+
+  async credit_exposure(id) {
+    const [c] = await query(
+      'select credit, used, guarantee, aum from lake_customers where id = $1', [id],
+    );
+    if (!c) return { summary: '湖里没有这个客户', data: null };
+    const rate = c.credit ? ((c.used / c.credit) * 100).toFixed(1) : '0.0';
+    return {
+      summary: `授信 ${money(c.credit)}／已用 ${money(c.used)}（${rate}%）｜对外担保 ${money(c.guarantee)}`,
+      data: { ...c, use_rate_pct: Number(rate) },
+    };
+  },
+
+  async collateral(id) {
+    const rows = await query(
+      `select collateral_id, name, valuation_date, value, ltv, status
+         from lake_collateral where customer_id = $1
+        order by valuation_date desc limit 20`, [id],
+    );
+    if (!rows.length) return { summary: '无押品记录', data: [] };
+    const latest = rows[0];
+    const seized = rows.filter((r) => r.status && r.status !== '正常');
+    return {
+      summary: `${rows.length} 条估值记录，最新抵押率 ${latest.ltv}`
+        + (seized.length ? `；${seized.length} 项状态异常（${seized[0].status}）` : ''),
+      data: rows,
+    };
+  },
+
+  async news_search(id) {
+    const rows = await query(
+      `select published_at, source, title, sentiment, relevance
+         from lake_news where customer_id = $1
+        order by published_at desc limit 20`, [id],
+    );
+    if (!rows.length) return { summary: '近期无相关舆情', data: [] };
+    const neg = rows.filter((r) => Number(r.sentiment) < 0);
+    return {
+      summary: `${rows.length} 条舆情，其中负面 ${neg.length} 条`
+        + (neg.length ? `；最负面：${neg[0].title}` : ''),
+      data: rows,
+    };
+  },
+
+  async repayment(id) {
+    const rows = await query(
+      `select due_date, due_amt, paid_amt, paid_date, overdue_days, source
+         from lake_repayment where customer_id = $1
+        order by due_date desc limit 24`, [id],
+    );
+    if (!rows.length) return { summary: '无还款记录', data: [] };
+    const overdue = rows.filter((r) => Number(r.overdue_days) > 0);
+    const oper = rows.filter((r) => r.source === '经营回款').length;
+    return {
+      summary: `${rows.length} 期还款，逾期 ${overdue.length} 期`
+        + `；经营回款占比 ${((oper / rows.length) * 100).toFixed(0)}%`,
+      data: rows,
+    };
+  },
+};
+
+export const DATA_TOOLS = Object.keys(TOOL_IMPL);
+
+export const hasTool = (t) => Object.prototype.hasOwnProperty.call(TOOL_IMPL, t);
+
+/** 跑一个取数工具。未实现的工具明确返回 unavailable，不假装取到了数。 */
+export async function runDataTool(tool, customerId) {
+  if (!hasTool(tool)) {
+    return { unavailable: true, summary: `用数平台未提供「${tool}」`, data: null };
+  }
+  if (!customerId) return { summary: '无客户上下文，跳过', data: null };
+  return TOOL_IMPL[tool](customerId);
+}

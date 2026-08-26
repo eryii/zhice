@@ -10,7 +10,7 @@ import * as SEED from './seed.js';
 import { getState, store } from './store.js';
 import { emit } from './bus.js';
 import { checkCompliance } from './compliance.js';
-import { invokeModel, graphQuery, deliver, fedCompute, buildAnalysis } from './ports.js';
+import { invokeModel, graphQuery, deliver, fedCompute, dataQuery, buildAnalysis } from './ports.js';
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { getLLMConfig } from './llm.js';
@@ -275,18 +275,29 @@ export async function run(sceneCode, opts = {}) {
      * 调几轮的 ReAct 循环，届时下面这个 for 会变成 while + tool_calls。 */
     if (agentId === 'assess') {
       /* ── ① 取数 ── */
+      // 本轮真正取到的数据，按工具名归档——分析员的 evidence.field 只能引用这里面的东西
+      const evidence = {};
       const tools = cfg(node, 'tools') || defaultTools(scene);
       const fedTools = cfg(node, 'fedTools') || [];
       for (const tname of [...tools, ...fedTools]) {
         const meta = TOOLS[tname] || { name: tname, from: '—' };
         const ts = span(`tool.${tname}`, 'tool', s.spanId);
         await sleep(opts.fast ? 10 : 90 + Math.random() * 120);
-        ts.end = Date.now() - t0;
-        let ret = 'mock 数据包';
+        /* 取数打用数平台，返回真实数据——以前这里是写死的字符串 'mock 数据包'，
+           Trace 上显示「已取数」，其实一行没读。 */
+        let ret;
+        let payload = null;
         if (tname === 'graph_query') {
           ret = customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0';
+        } else if (!meta.federated) {
+          const q = await dataQuery(tname, customer ? customer.id : null);
+          ret = q.summary;
+          payload = q.data;
+          if (q.unavailable) ts.status = 'degraded';
         }
+        ts.end = Date.now() - t0;
         ts.attrs = { 来源: meta.from, 入参: script.customer || '-', 返回: ret };
+        if (payload) evidence[tname] = payload;
         if (meta.federated) {
           // 隐私计算走端口，实现在工小数（platform/privacy/）：DH-PSI 求交 +
           // 加法秘密分享安全求和。参与方数据是合成的，协议是真跑的——但编排层

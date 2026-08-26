@@ -14,6 +14,7 @@
 import { TABLES, ORDER_COLS, isTable } from '../db/tables.js';
 import { writeRows } from '../db/write.js';
 import { query, scalar, schemaReady } from '../db/pg.js';
+import { runDataTool } from '../datasvc.js';
 
 /** 取白名单里的表名，非法就直接回 400 */
 function pickTable(req, reply) {
@@ -150,6 +151,17 @@ export function registerDataRoutes(app) {
   app.get('/api/db/customer-ids', async () => {
     const rows = await query('select id from lake_customers limit 5000');
     return rows.map((r) => r.id);
+  });
+
+  /* ---------- 取数工具：浏览器侧的研判节点打这里 ---------- */
+  app.post('/api/data/tool', async (req, reply) => {
+    const { tool, customerId } = req.body || {};
+    if (!tool) return reply.code(400).send({ error: '缺少 tool' });
+    try {
+      return await runDataTool(tool, customerId);
+    } catch (e) {
+      return reply.code(400).send({ error: `取数失败：${e.message}` });
+    }
   });
 
   /* ---------- 单表行数，调试用 ---------- */
