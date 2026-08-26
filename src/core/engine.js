@@ -396,6 +396,8 @@ export async function run(sceneCode, opts = {}) {
         emit('agent:log', { runId, node: node.nid, kind: 'start', allowed, maxSteps });
         let rounds = 0;
         let usedTools = 0;
+        // ReAct 每轮都是一次真实计费调用，累计起来才知道一次研判花了多少
+        const tok = { in: 0, out: 0 };
         for (; rounds < maxSteps; rounds += 1) {
           // eslint-disable-next-line no-await-in-loop
           const step = await agentStep({ messages, tools: schemas });
@@ -404,6 +406,8 @@ export async function run(sceneCode, opts = {}) {
             break;
           }
           messages.push(step.raw);
+          tok.in += step.usage?.input || 0;
+          tok.out += step.usage?.output || 0;
           if (!step.toolCalls.length) {
             try {
               agentAnalysis = parseAnalysis(step.text, skillVer);
@@ -452,6 +456,8 @@ export async function run(sceneCode, opts = {}) {
           决策方式: 'ReAct 循环',
           推理轮次: `${rounds + 1} / 上限 ${maxSteps}`,
           工具调用: usedTools,
+          'tokens.in': tok.in,
+          'tokens.out': tok.out,
           授权白名单: allowed.join('、'),
         };
         if (agentAnalysis) analysis = agentAnalysis;

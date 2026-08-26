@@ -13,6 +13,8 @@
 import cron from 'node-cron';
 import { run, checkEscalation } from '../src/core/engine.js';
 import { getState } from '../src/core/store.js';
+import { config } from './config.js';
+import { runDailyLake } from './lakejobs.js';
 
 const tasks = [];
 const running = new Set();
@@ -44,6 +46,21 @@ function scheduleScene(scene, log) {
 }
 
 export function startScheduler(log) {
+  /* 工小数的日更先于场景调度：当天的 raw 与线索得先落地，
+     工小策的场景才有东西可领。 */
+  if (config.lakeJob) {
+    if (cron.validate(config.lakeCron)) {
+      tasks.push(cron.schedule(config.lakeCron, async () => {
+        if (running.has('__lake__')) return;
+        running.add('__lake__');
+        try { await runDailyLake({ log }); } catch (e) { log.error(`[lake] 日更失败：${e.message}`); } finally { running.delete('__lake__'); }
+      }));
+      log.info(`工小数日更已在册：${config.lakeCron}`);
+    } else {
+      log.warn(`LAKE_CRON 表达式无效，日更未启动：${config.lakeCron}`);
+    }
+  }
+
   stopScheduler();
   const scenes = getState().scenes.filter((s) => s.impl && s.cron);
   let n = 0;

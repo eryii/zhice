@@ -15,6 +15,7 @@ import { TABLES, ORDER_COLS, isTable } from '../db/tables.js';
 import { writeRows } from '../db/write.js';
 import { query, scalar, schemaReady } from '../db/pg.js';
 import { runDataTool } from '../datasvc.js';
+import { runDailyLake } from '../lakejobs.js';
 
 /** 取白名单里的表名，非法就直接回 400 */
 function pickTable(req, reply) {
@@ -140,6 +141,15 @@ export function registerDataRoutes(app) {
       [scene, customerId || null],
     );
     return rows[0] || null;
+  });
+
+  /* ---------- 手动跑一次日更（等不到 cron 的时候） ---------- */
+  app.post('/api/lake/daily', async (req, reply) => {
+    try {
+      return await runDailyLake({ log: req.log });
+    } catch (e) {
+      return reply.code(400).send({ error: `日更失败：${e.message}` });
+    }
   });
 
   /* ---------- 各场景还剩多少条未消费信号 ---------- */

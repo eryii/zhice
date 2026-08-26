@@ -25,6 +25,12 @@ export const config = {
     password: process.env.NEO4J_PASSWORD || 'gongxiaoce',
   },
 
+  /* 工小数的日更作业：每天给存量客户追加一天 raw，重算特征与打分。
+     造数按钮是全量重建，这个是增量——湖不再是一次性灌完就不动。
+     off 关掉；cron 默认每天 06:30，早于工小策各场景的 09:00 调度。 */
+  lakeCron: process.env.LAKE_CRON || '30 6 * * *',
+  lakeJob: process.env.LAKE_JOB !== 'off',
+
   /* 常驻调度总开关。关掉后服务端只提供 API，场景仍可手动触发，
      方便在本机开两个实例调试而不会两边都在按 cron 跑。 */
   scheduler: process.env.SCHEDULER !== 'off',
