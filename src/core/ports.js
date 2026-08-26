@@ -3,8 +3,9 @@
  *   invokeModel  —— 模型调用
  *   graphQuery   —— 图谱查询
  *   deliver      —— 触达通道
+ *   fedCompute   —— 隐私计算取数（工小数的用数能力）
  *
- * 引擎只认这三个函数签名。换真实现＝在下面每个 real* 分支里填端点，
+ * 引擎只认这几个函数签名。换真实现＝在下面每个 real* 分支里填端点，
  * 其余 3000 行业务代码一行不动。设置页 →「数据源」可逐个切换并观察系统行为。
  */
 import { getState, store } from './store.js';
@@ -20,6 +21,26 @@ class PortNotConfigured extends Error {
     this.name = 'PortNotConfigured';
     this.port = port;
   }
+}
+
+/* ============================================================
+ * 端口四：隐私计算取数
+ *
+ * 实现属于工小数的用数平台（src/platform/privacy/），不属于编排层。
+ * 这里只留签名，由 shell/serverPorts 在启动时注入——引擎从此不认识
+ * DH-PSI、Paillier、VFL 里的任何一个符号。
+ *
+ * 它是**只读、无副作用**的能力，所以将来 agent 可以自主决定要不要调；
+ * 合规检查与触达则不同，那两个有副作用，只能由外壳强制调用。
+ * ============================================================ */
+let fedImpl = null;
+
+export function configureFedPort(fn) { fedImpl = fn; }
+
+/** 未接入时返回 unavailable，不抛——演示环境缺这项能力也要能跑完 */
+export async function fedCompute(tool, customerId, customerName) {
+  if (!fedImpl) return { unavailable: true, bin: null, trace: [], summary: '隐私计算能力未接入' };
+  return fedImpl(tool, customerId, customerName);
 }
 
 /* ============================================================

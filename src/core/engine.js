@@ -10,12 +10,11 @@ import * as SEED from './seed.js';
 import { getState, store } from './store.js';
 import { emit } from './bus.js';
 import { maskPhone, maskId } from './format.js';
-import { invokeModel, graphQuery, deliver, buildAnalysis } from './ports.js';
+import { invokeModel, graphQuery, deliver, fedCompute, buildAnalysis } from './ports.js';
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { getLLMConfig } from './llm.js';
 import { routeAssignee, escalationChain, profile } from './org.js';
-import { FED_SOURCES } from './privacy/federated.js';
 
 const st = () => getState();
 const BANNED = ['必然违约', '肯定坏账', '保证收益', '稳赚', '必涨'];
@@ -354,13 +353,13 @@ export async function run(sceneCode, opts = {}) {
         }
         ts.attrs = { 来源: meta.from, 入参: script.customer || '-', 返回: ret };
         if (meta.federated) {
-          // 真跑隐私计算协议：DH-PSI 求交 + 加法秘密分享安全求和。
-          // 参与方数据是合成的，协议是真实的——模幂与分片都在 privacy/ 下实际执行。
-          const fn = FED_SOURCES[tname];
-          const res = customer && fn
-            ? await fn(customer.id, customer.name)
+          // 隐私计算走端口，实现在工小数（platform/privacy/）：DH-PSI 求交 +
+          // 加法秘密分享安全求和。参与方数据是合成的，协议是真跑的——但编排层
+          // 不该认识这些，它只知道「有这么一个只读能力」。
+          const res = customer
+            ? await fedCompute(tname, customer.id, customer.name)
             : { bin: 1, trace: [], summary: '无客户上下文，跳过' };
-          ts.attrs.返回 = `第 ${res.bin} 档`;
+          ts.attrs.返回 = res.unavailable ? '能力未接入' : `第 ${res.bin} 档`;
           ts.attrs.粒度 = meta.grain;
           ts.attrs.协议 = 'DH-PSI + 加法秘密分享';
           ts.attrs.隐私约束 = '参与方不交换明细，仅交换建模结果';

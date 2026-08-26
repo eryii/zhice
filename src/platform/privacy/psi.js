@@ -13,7 +13,7 @@
  * 不是物理隔离（同一个浏览器进程），这个边界要如实说明。
  */
 import { modPow, randomBelow, randomPrime, gcd, hashToGroup, toHex } from './bigint.js';
-import { kv } from '../env.js';
+import { kv } from '../../core/env.js';
 
 const PRIME_BITS = 512;   // 演示尺寸：单次模幂约 0.1ms，300 户可秒级完成
 const LS_KEY = 'zhice.psi.p';
