@@ -240,7 +240,24 @@ export default function OrderDetail() {
                     {a.confidence < 0.6 && <Tag color="orange">低置信 · 已转人工复核</Tag>}
                   </span>
                   <span>Skill <Link to={`/scene/${o.scene}?tab=flow`}>v{a.skillVersion}</Link></span>
+                  {a.from === 'subagent' && <Tag color="cyan">子智能体独立研判</Tag>}
                 </Space>
+
+                {/* 独立复核的结论原来只存在 analysis.crossCheck 里，界面上没有任何落点。
+                    而分歧时它正是「这条为什么被转人工」的唯一解释——最该给人看的东西。 */}
+                {a.crossCheck && (
+                  <div className={`cross-check${a.crossCheck.agree ? '' : ' diverged'}`}>
+                    <div className="cc-head">
+                      <ActionIcon name={a.crossCheck.agree ? 'ok' : 'warn'} />
+                      独立复核 · {a.crossCheck.agree ? '认同原判定' : `分歧：复核判为 ${a.crossCheck.level}`}
+                      {a.crossCheck.by === 'subagent' && <span className="cc-by">复核子智能体</span>}
+                    </div>
+                    {a.crossCheck.reason && <div className="cc-reason">{a.crossCheck.reason}</div>}
+                    {!a.crossCheck.agree && (
+                      <div className="cc-note">两方判定不一致，置信度已压至门禁以下并转人工复核</div>
+                    )}
+                  </div>
+                )}
 
                 {a.points.map((p, i) => (
                   <motion.div
@@ -271,7 +288,14 @@ export default function OrderDetail() {
             )}
           </Card>
 
-          <Card size="small" title="③ 行动建议" extra={<span className="hint">建议员</span>} style={{ marginTop: 14 }}>
+          <Card
+            size="small"
+            title="③ 行动建议"
+            extra={adv?.from === 'agent'
+              ? <Tag color="blue" style={{ marginInlineEnd: 0 }}>模型产出 · 产品经准入校验</Tag>
+              : <span className="hint">场景 playbook</span>}
+            style={{ marginTop: 14 }}
+          >
             {!adv ? (
               <EmptyState text="无行动建议（通道型场景或批量副单）" />
             ) : (

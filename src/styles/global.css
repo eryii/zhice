@@ -1042,3 +1042,21 @@ kbd {
 .span-attr-k { padding: 1px 5px; background: var(--surface-2); color: var(--ink-3); }
 .span-attr-v { padding: 1px 6px; color: var(--ink-2); max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .span-attrs { margin-left: 0; } }
+
+/* 独立复核结论：分歧时这是「为什么转人工」的唯一解释 */
+.cross-check {
+  border-radius: 7px; padding: 9px 12px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--status-good) 8%, transparent);
+  border-left: 3px solid var(--status-good);
+}
+.cross-check.diverged {
+  background: color-mix(in srgb, var(--status-warning) 12%, transparent);
+  border-left-color: var(--status-warning);
+}
+.cc-head { font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 6px; }
+.cc-by {
+  font-size: 10.5px; font-weight: 400; color: var(--ink-3);
+  border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-left: 2px;
+}
+.cc-reason { font-size: 12.5px; color: var(--ink-2); line-height: 1.65; margin-top: 4px; }
+.cc-note { font-size: 11.5px; color: var(--status-serious); margin-top: 5px; }
