@@ -11,7 +11,13 @@
 import { query } from './db/pg.js';
 import { sellableTo } from '../src/core/lake/products.js';
 
-const money = (n) => (n == null ? '—' : `${(Number(n) / 1e4).toFixed(0)} 万`);
+/* 湖表里的金额单位就是万元（schema 里每一列都标了「（万元）」），直接带单位输出。
+   早先这里除了一次 1e4——按「元」理解的，于是 4000 万的授信显示成「0 万」，
+   而占用率照样算对，读起来自相矛盾。模型拿到的也是这个错数。 */
+const money = (n) => (n == null ? '—' : `${Number(n).toLocaleString('zh-CN')} 万`);
+
+/* 抵押率存的是百分数（59.5 表示 59.5%），不是比率 */
+const pct = (n) => (n == null ? '—' : `${Number(n).toFixed(1)}%`);
 
 const TOOL_IMPL = {
   async customer_profile(id) {
@@ -48,7 +54,7 @@ const TOOL_IMPL = {
     const latest = rows[0];
     const seized = rows.filter((r) => r.status && r.status !== '正常');
     return {
-      summary: `${rows.length} 条估值记录，最新抵押率 ${latest.ltv}`
+      summary: `${rows.length} 条估值记录，最新抵押率 ${pct(latest.ltv)}`
         + (seized.length ? `；${seized.length} 项状态异常（${seized[0].status}）` : ''),
       data: rows,
     };

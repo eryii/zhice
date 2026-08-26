@@ -351,7 +351,16 @@ export const writeModels = (models, onProgress) =>
   writeChunked('lake_models', models, onProgress, '模型登记');
 
 export async function writeLake(lake, onProgress) {
-  await writeChunked('lake_customers', lake.customers, onProgress, '客户主数据');
+  /* 只写表里真有的列。生成器产出的对象还带 orgId / managerId——那是内存里
+     由机构名与经理姓名反查出来的派生字段（见 map.customer.fromRow），
+     不是 lake_customers 的列，直接塞进去会整批报
+     column "orgId" of relation "lake_customers" does not exist。 */
+  await writeChunked('lake_customers', lake.customers.map((c) => ({
+    id: c.id, name: c.name, type: c.type, industry: c.industry, rating: c.rating,
+    org: c.org, manager: c.manager, credit: c.credit, used: c.used,
+    guarantee: c.guarantee, aum: c.aum ?? null, phone: c.phone, acct: c.acct,
+    reg_year: c.reg_year, tags: c.tags,
+  })), onProgress, '客户主数据');
   // 关系表主键是自增的，没有业务唯一键可 upsert，前面已经清空了，直接 insert
   await writeChunked('lake_relations',
     lake.relations.map(({ a, b, type, label, mutual, amount }) => ({ a, b, type, label, mutual, amount })),
