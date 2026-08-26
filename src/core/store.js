@@ -26,13 +26,14 @@ const listeners = new Set();
    本地模式与 mock 端口保留为可手动切换的降级选项，不再是默认。
 
    两处例外，原因是「还没有真实现」而不是「选择用 mock」：
-     graph     内存图遍历，数据来自 lake_relations；换外部图数据库才需要切 real
-     delivery  浏览器端没有可调的消息网关，real 分支目前是空的 */
+     delivery  浏览器端没有可调的消息网关，real 分支目前是空的
+   graph 曾经也在这个列表里（内存 BFS），Neo4j 接上之后已经切成默认 real——
+   担保圈多跳遍历走真实 Cypher，不再是内存里的广度优先。 */
 export const DEFAULT_SETTINGS = {
   theme: 'system',
   density: 'default',
   motion: 'normal',
-  ports: { model: 'real', graph: 'mock', delivery: 'mock' },
+  ports: { model: 'real', graph: 'real', delivery: 'mock' },
 };
 
 /* ---------- 初始业务数据（预置历史，让系统一打开就是"运行中"的） ---------- */
@@ -222,6 +223,13 @@ function load() {
       }
       // 迁移：数据源不再可切换，历史设置里的 datasource 一律丢弃
       delete state.settings.datasource;
+      /* 迁移：图谱端口默认从 mock 改成 real（Neo4j 已接入）。
+         只对没被手动改过的旧缓存生效——_graphReal 做一次性标记，
+         避免每次启动都把用户手动切回 mock 的选择覆盖掉。 */
+      if (!state._graphReal) {
+        state._graphReal = true;
+        if (state.settings.ports.graph === 'mock') state.settings.ports.graph = 'real';
+      }
       /* 收尾僵尸「运行中」：一次推送把 status 置为 running，跑完才改成 ok。
          进程中途退出（关页面、服务重启、常驻调度被 kill）就永久停在 running，
          台账会一直攒这种 0ms 的行，而且「运行中」是个会误导人的状态——

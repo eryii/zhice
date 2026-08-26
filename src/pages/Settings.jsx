@@ -126,6 +126,12 @@ function Appearance() {
   );
 }
 
+/* 哪些端口的「真实」分支还没有实现——切过去只会明确报错，不会假装成功。
+   图谱端口已经接上 Neo4j（server/ports.js 注入），所以不在这张表里。 */
+const NOT_IMPLEMENTED = {
+  delivery: '浏览器端无可调用的行内消息网关，真实分支尚未实现',
+};
+
 function Ports() {
   const state = useStore();
   const { message } = AntApp.useApp();
