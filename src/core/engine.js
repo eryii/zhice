@@ -473,10 +473,22 @@ export async function run(sceneCode, opts = {}) {
             if (!allowed.includes(tname)) {
               messages.push({ role: 'tool', tool_call_id: call.id, content: `未授权的工具：${tname}` });
               s.events.push({ time: Date.now() - t0, name: 'agent.denied', payload: `第 ${rounds + 1} 轮请求未授权工具 ${tname}` });
-              emit('agent:log', { runId, node: node.nid, kind: 'denied', round: rounds + 1, tool: tname });
+              emit('agent:log', { runId, node: node.nid, kind: 'denied', round: rounds + 1, callId: call.id, tool: tname });
               continue;
             }
             const callT0 = Date.now();
+            const tmeta0 = TOOLS[tname] || {};
+            /* 先播一条「正在调用」，await 完成后再播结果，两条用 callId 关联。
+               只在 await 之后播的话，一批工具会在几十毫秒内刷地一起冒出来，
+               看不到「模型此刻正在查什么」——而那恰恰是最该被看见的一瞬。 */
+            emit('agent:log', {
+              runId, node: node.nid, kind: 'calling', round: rounds + 1,
+              callId: call.id, tool: tname,
+              toolName: tmeta0.name || tname,
+              from: tmeta0.from || '—',
+              domain: tmeta0.domain || (tmeta0.federated ? 'fed' : 'internal'),
+              why,
+            });
             const ts2 = span(`tool.${tname}`, 'tool', s.spanId);
             // eslint-disable-next-line no-await-in-loop
             const q = tname === 'graph_query'
@@ -494,6 +506,7 @@ export async function run(sceneCode, opts = {}) {
             const tmeta = TOOLS[tname] || {};
             emit('agent:log', {
               runId, node: node.nid, kind: 'action', round: rounds + 1,
+              callId: call.id,
               tool: tname,
               toolName: tmeta.name || tname,
               from: tmeta.from || '—',

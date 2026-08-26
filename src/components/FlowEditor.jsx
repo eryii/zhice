@@ -6,7 +6,7 @@
  *
  * 用原生 HTML5 拖放而非引入拖拽库：流水线是线性的，只需要重排一维数组。
  */
-import { useState } from 'react';
+import { useState, useRef, useReducer, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Alert, Select, InputNumber, Switch, Card, Descriptions } from 'antd';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
@@ -37,25 +37,78 @@ function NodeIcon({ type }) {
 const DOMAIN_TAG = { internal: '行内', external: '外部', derived: '加工', fed: '隐私计算' };
 const DOMAIN_CLS = { internal: 'int', external: 'ext', derived: 'der', fed: 'fed' };
 
-function ToolLine({ l }) {
+/* 工具查的是本地库，五个调用能在 100ms 内全部返回——「正在调用」若照实时展现，
+   每个只闪 20ms，比不做还糟（一片闪烁）。所以出场按节奏排队：每次调用错开
+   STAGGER 出现，「正在调用」至少停留 DWELL 再换成结果。
+   放慢的只是揭示节奏，行内报的 19ms / 6 条仍是真实测量值，没有粉饰。 */
+const STAGGER = 320;
+const DWELL = 480;
+
+function usePacedCalls(items, live) {
+  const plan = useRef(new Map());
+  const [, force] = useReducer((x) => x + 1, 0);
+  const now = Date.now();
+  let cursor = 0;
+  let next = Infinity;
+
+  items.forEach((l) => {
+    if (!l.callId) return;
+    let e = plan.current.get(l.callId);
+    if (!e) {
+      // 首次见到就已是结果（历史 trace 回看），不排队，直接落定
+      e = l.kind === 'calling' && live
+        ? { start: Math.max(now, cursor), done: null }
+        : { start: 0, done: 0 };
+      plan.current.set(l.callId, e);
+    }
+    cursor = e.start + STAGGER;
+    if (l.kind !== 'calling' && e.done == null) e.done = Math.max(now, e.start + DWELL);
+    [e.start, e.done].forEach((t) => { if (t != null && t > now && t < next) next = t; });
+  });
+
+  useEffect(() => {
+    if (next === Infinity) return undefined;
+    const id = setTimeout(force, Math.max(next - Date.now(), 16));
+    return () => clearTimeout(id);
+  });
+
+  return (l) => {
+    if (!l.callId) return 'done';
+    const e = plan.current.get(l.callId);
+    if (!e || now < e.start) return 'hidden';
+    return e.done != null && now >= e.done ? 'done' : 'calling';
+  };
+}
+
+function ToolLine({ l, phase, enabled, dur }) {
   const d = l.domain || (l.federated ? 'fed' : 'internal');
   const cls = DOMAIN_CLS[d] || 'int';
+  const pending = phase === 'calling';
   return (
-    <div className={`al-tool${l.unavailable ? ' is-na' : ''}`}>
+    <motion.div
+      className={`al-tool${l.unavailable ? ' is-na' : ''}${pending ? ' is-calling' : ''}`}
+      initial={enabled ? { opacity: 0, y: -3 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: dur(0.2) }}
+    >
       <div className="al-tool-head">
         <span className={`al-tag al-tag-${cls}`}>{DOMAIN_TAG[d] || '行内'}</span>
         <span className="al-tool-cn">{l.toolName}</span>
         <span className="al-src">{l.from}</span>
         <code className="mono al-tool-id" title="工具标识">{l.tool}</code>
-        <span className="al-ms">{l.ms}ms{l.rows ? ` · ${l.rows} 条` : ''}</span>
+        {pending
+          ? <span className="al-calling">正在调用<i /><i /><i /></span>
+          : <span className="al-ms">{l.ms}ms{l.rows ? ` · ${l.rows} 条` : ''}</span>}
       </div>
       {l.why && l.why !== '—' && <div className="al-why">为什么：{l.why}</div>}
-      <div className="al-ret">{l.unavailable ? '未提供该能力' : l.ret}</div>
-    </div>
+      {!pending && <div className="al-ret">{l.unavailable ? '未提供该能力' : l.ret}</div>}
+    </motion.div>
   );
 }
 
 function NodeLog({ node, lines, step, running, bare = false }) {
+  const { enabled, dur } = useMotionPrefs();
+  const phaseOf = usePacedCalls(lines, running);
   const meta = NODE_TYPES[node.type] || { name: node.type };
   const attrs = Object.entries(step?.attrs || {});
   const idle = !running && !step && !lines.length;
@@ -65,11 +118,15 @@ function NodeLog({ node, lines, step, running, bare = false }) {
      round 事件先到（模型刚决定调什么），action 事件随后陆续到。 */
   const rounds = [];
   lines.forEach((l) => {
-    if (l.kind === 'start' || l.kind === 'final' || l.kind === 'verify') return;
+    if (l.kind === 'start' || l.kind === 'final' || l.kind === 'verify' || l.kind === 'error') return;
     const n = l.round || 1;
     let g = rounds.find((x) => x.n === n);
     if (!g) { g = { n, head: null, items: [] }; rounds.push(g); }
-    if (l.kind === 'round') g.head = l; else g.items.push(l);
+    if (l.kind === 'round') { g.head = l; return; }
+    /* calling 与 action 是同一次调用的两个阶段，按 callId 合并成一行：
+       先出现「正在调用」，拿到结果后原地换成返回值，而不是先后堆两条。 */
+    const at = l.callId ? g.items.findIndex((x) => x.callId === l.callId) : -1;
+    if (at >= 0) g.items[at] = l; else g.items.push(l);
   });
   rounds.sort((a, b) => a.n - b.n);
   const final = lines.find((l) => l.kind === 'final');
@@ -142,7 +199,8 @@ function NodeLog({ node, lines, step, running, bare = false }) {
                   </div>
                 </div>
               )
-              : <ToolLine key={i} l={l} />))}
+              : (phaseOf(l) === 'hidden' ? null
+                : <ToolLine key={l.callId || i} l={l} phase={phaseOf(l)} enabled={enabled} dur={dur} />)))}
           </div>
         ))}
 

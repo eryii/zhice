@@ -86,7 +86,7 @@ points 给 2-4 条，actions 给 1-3 条。evidence.field 必须取自下文「�
 products 越界会被规则层剔除——可售清单是准入约束，不是建议范围。`;
 
 /** 把引擎传来的上下文拍平成模型能读的字段表，同时充当 evidence 的合法取值域 */
-function buildContext(req) {
+async function buildContext(req) {
   const { scene, customer, script } = req;
   const rows = [
     ['scene.code', scene.code],
@@ -109,8 +109,10 @@ function buildContext(req) {
     );
     if (customer.contact) rows.push(['customer_profile.contact', customer.contact]);
     if (customer.idNo) rows.push(['customer_profile.idNo', customer.idNo]);
-    const g = graphQuery(customer.id, null, 1);
-    rows.push(['graph_query.related', `${g.nodes.length - 1} 个关联主体`]);
+    /* graphQuery 走真实图库后是 async，这里必须 await——漏掉时拿到的是 Promise，
+       g.nodes 为 undefined，读 .length 直接把整次运行打成「运行失败」。 */
+    const g = await graphQuery(customer.id, null, 1);
+    rows.push(['graph_query.related', `${(g.nodes || []).length - 1} 个关联主体`]);
   }
   if (req.lead) {
     rows.push(
@@ -219,7 +221,7 @@ async function realInvokeModel(req) {
   if (!isLLMReady()) return fail('模型端口已切真实，但未配置端点或密钥（设置 → 数据源 → 模型接入）');
   if (req.simulate === 'timeout') return fail('模型调用超时（演示脚本注入），责任链降级为规则模板');
 
-  const rows = buildContext(req);
+  const rows = await buildContext(req);
   // Skill 的当前版本提示词就是智能体人设——版本回滚在真实模式下会真的改变输出
   // Skill 声明的制度条款按需拼进 system，未引用的不进上下文
   const refBlock = (req.skillRefs || []).length
