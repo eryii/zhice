@@ -10,7 +10,7 @@
  */
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { config } from './config.js';
+import { config, corsOrigin } from './config.js';
 import * as pgdb from './db/pg.js';
 import * as graph from './db/graph.js';
 import { registerRoutes } from './routes/index.js';
@@ -30,7 +30,7 @@ const app = Fastify({
   },
 });
 
-await app.register(cors, { origin: config.webOrigin, credentials: true });
+await app.register(cors, { origin: corsOrigin, credentials: true });
 await registerRoutes(app);
 
 /* ---------- 启动自检：两个库都连上、表建好了才算就绪 ---------- */

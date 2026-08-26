@@ -6,6 +6,11 @@
 
 const num = (v, d) => (v == null || v === '' ? d : Number(v));
 
+/* 私有网段 + 本机。放行到内网意味着同网段任何人都能调 /api/db/*——
+   这套接口没有鉴权，读写清库都不挡。仅用于演示时从手机/另一台机器访问，
+   别在不可信网络里开。 */
+const LAN_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/;
+
 export const config = {
   port: num(process.env.PORT, 8787),
   host: process.env.HOST || '127.0.0.1',
@@ -36,7 +41,19 @@ export const config = {
   scheduler: process.env.SCHEDULER !== 'off',
 
   /* 前端地址，用于 CORS 放行。5173 是 vite dev，4173 是 npm run preview——
-     前端与 API 不同源，漏一个就是浏览器控制台里一片被拦下的请求。 */
-  webOrigin: (process.env.WEB_ORIGIN
-    || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173').split(','),
+     前端与 API 不同源，漏一个就是浏览器控制台里一片被拦下的请求。
+     WEB_ORIGIN 显式指定时以它为准；否则按 host 决定：
+     只听本机就只放行 localhost，绑 0.0.0.0 时同时放行内网网段
+     （从别的设备访问时，浏览器带的 Origin 是 http://192.168.x.x:5173）。 */
+  webOrigin: process.env.WEB_ORIGIN
+    ? process.env.WEB_ORIGIN.split(',')
+    : null,
+
 };
+
+/** 传给 @fastify/cors 的 origin：显式配了就用白名单，否则按 host 推断 */
+export const corsOrigin = config.webOrigin
+  ? config.webOrigin
+  : (config.host === '127.0.0.1' || config.host === 'localhost'
+    ? ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173']
+    : (origin, cb) => cb(null, !origin || LAN_ORIGIN.test(origin)));
