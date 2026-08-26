@@ -28,6 +28,58 @@ function NodeIcon({ type }) {
   return <AgentIcon name={type} />;
 }
 
+/* 节点实时日志。运行中是流式追加，运行完是这一轮的完整回放。 */
+function NodeLog({ node, lines, running }) {
+  const meta = NODE_TYPES[node.type] || { name: node.type };
+  return (
+    <div className={`node-log${running ? ' is-running' : ''}`}>
+      <div className="nl-head">
+        <span className="nl-name">{meta.name}</span>
+        {running ? <span className="nl-live">进行中</span> : <span className="nl-done">本轮完成</span>}
+      </div>
+      {lines.map((l, i) => {
+        if (l.kind === 'start') {
+          return (
+            <div key={i} className="nl-line nl-meta">
+              授权 {l.allowed.length} 个工具，最多 {l.maxSteps} 轮 · 由模型决定调哪些
+            </div>
+          );
+        }
+        if (l.kind === 'denied') {
+          return (
+            <div key={i} className="nl-line nl-denied">
+              第 {l.round} 轮请求未授权工具 <code className="mono">{l.tool}</code> —— 已拒绝并回告模型
+            </div>
+          );
+        }
+        if (l.kind === 'verify') {
+          return (
+            <div key={i} className={`nl-line nl-verify${l.agree ? '' : ' bad'}`}>
+              独立复核{l.agree ? '认同' : `分歧（判为 ${l.level}）`}：{l.reason}
+            </div>
+          );
+        }
+        if (l.kind === 'final') {
+          return (
+            <div key={i} className="nl-line nl-final">
+              <b>证据充分 → {l.level} 级 · 置信 {l.confidence}</b>
+              <div className="nl-ret">{l.conclusion}</div>
+            </div>
+          );
+        }
+        return (
+          <div key={i} className="nl-line">
+            <span className="nl-round">轮 {l.round}</span>
+            <code className="mono nl-tool">{l.tool}</code>
+            {l.why && <span className="nl-why">“{l.why}”</span>}
+            {l.ret && <div className="nl-ret">{l.ret}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* 节点配置面板：schema 驱动，加字段只改 NODE_CONFIG，不动这里 */
 function Field({ spec, value, onChange }) {
   if (spec.type === 'select') {
@@ -128,7 +180,7 @@ function NodeConfigPanel({ node, onChange, onClose, extra }) {
  * 研判是唯一的智能体节点。以前六个方块横排、四个挂锁，等于告诉用户
  * 「这儿有东西但你动不了」，是最差的表达。
  * 唯一真正可调的是「研判后要不要人工确认」，那是一个开关，不是一次拖拽。 */
-export function FlowEditor({ flow, statuses = {}, onChange, editable = true, running = false, renderNodeExtra }) {
+export function FlowEditor({ flow, statuses = {}, logs = {}, onChange, editable = true, running = false, renderNodeExtra }) {
   const { enabled, dur } = useMotionPrefs();
   const [selNid, setSelNid] = useState(null);
 
@@ -240,6 +292,13 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
           );
         })}
       </div>
+
+      {/* 智能体日志：跑的过程中实时追加，跑完留在原地可回看。
+          以前这些只写进 span，要等整条流水线结束、跳到 Trace 页才看得到——
+          而「模型正在决定查什么」恰恰是过程中最该看见的东西。 */}
+      {flow.filter((n) => (logs[n.nid] || []).length).map((n) => (
+        <NodeLog key={n.nid} node={n} lines={logs[n.nid]} running={statuses[n.nid] === 'running'} />
+      ))}
 
       {editable && !running && (
         <div className="flow-palette">

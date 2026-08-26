@@ -153,6 +153,8 @@ function FlowTab({ scene, skill, editable = true }) {
   const [scenario, setScenario] = useState(scenKeys[0] || 'normal');
   const [flow, setFlow] = useState(() => normalizeFlow(scene));
   const [statuses, setStatuses] = useState({});
+  // 每个节点的实时日志：nid → 事件数组。跑完之后不清空，点节点还能回看
+  const [logs, setLogs] = useState({});
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
   const [confirmData, setConfirmData] = useState(null);
@@ -161,8 +163,12 @@ function FlowTab({ scene, skill, editable = true }) {
   useEffect(() => {
     const offs = [
       on('step:start', (d) => setStatuses((s) => ({ ...s, [d.agent]: 'running' }))),
+      on('run:start', () => { setLogs({}); }),
       on('step:done', (d) => setStatuses((s) => ({
         ...s, [d.agent]: d.status === 'degraded' ? 'degraded' : 'done',
+      }))),
+      on('agent:log', (d) => setLogs((m) => ({
+        ...m, [d.node]: [...(m[d.node] || []), d],
       }))),
       on('step:waiting', (d) => {
         runIdRef.current = d.runId;
@@ -239,6 +245,7 @@ function FlowTab({ scene, skill, editable = true }) {
       <FlowEditor
         flow={flow}
         statuses={statuses}
+        logs={logs}
         onChange={onFlowChange}
         editable={editable}
         running={running}

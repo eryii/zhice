@@ -1060,3 +1060,31 @@ kbd {
 }
 .cc-reason { font-size: 12.5px; color: var(--ink-2); line-height: 1.65; margin-top: 4px; }
 .cc-note { font-size: 11.5px; color: var(--status-serious); margin-top: 5px; }
+
+/* 节点实时日志：运行中流式追加，运行完留在原地回看 */
+.node-log {
+  margin-top: 12px; border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
+  border-radius: 8px; padding: 10px 13px; background: var(--surface-2);
+}
+.node-log.is-running { border-left-color: var(--brand); background: color-mix(in srgb, var(--brand) 4%, var(--surface-2)); }
+.nl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.nl-name { font-weight: 650; font-size: 13px; }
+.nl-live {
+  font-size: 10.5px; color: #fff; background: var(--brand);
+  padding: 0 6px; border-radius: 3px; animation: nlPulse 1.4s ease-in-out infinite;
+}
+.nl-done { font-size: 10.5px; color: var(--ink-3); border: 1px solid var(--line); padding: 0 6px; border-radius: 3px; }
+@keyframes nlPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .nl-live { animation: none; } }
+
+.nl-line { font-size: 12.5px; line-height: 1.65; padding: 3px 0; border-top: 1px dashed var(--line); }
+.nl-line:first-of-type { border-top: none; }
+.nl-round { font-size: 10.5px; color: var(--ink-3); margin-right: 7px; font-variant-numeric: tabular-nums; }
+.nl-tool { font-size: 11.5px; background: var(--surface-1); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; }
+.nl-why { color: var(--ink-2); margin-left: 7px; }
+.nl-ret { color: var(--ink-3); font-size: 12px; margin: 2px 0 0 30px; padding-left: 8px; border-left: 2px solid var(--line); }
+.nl-meta { color: var(--ink-3); font-size: 11.5px; }
+.nl-denied { color: var(--status-serious); }
+.nl-final { color: var(--ink-1); }
+.nl-verify { color: var(--ink-2); }
+.nl-verify.bad { color: var(--status-serious); font-weight: 550; }

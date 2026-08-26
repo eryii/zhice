@@ -397,6 +397,7 @@ export async function run(sceneCode, opts = {}) {
           scene, script, customer, skillPrompt: sk0?.prompt, skillRefs: [],
         });
         const schemas = toolSchemas(allowed, TOOLS);
+        emit('agent:log', { runId, node: node.nid, kind: 'start', allowed, maxSteps });
         let rounds = 0;
         let usedTools = 0;
         for (; rounds < maxSteps; rounds += 1) {
@@ -410,6 +411,11 @@ export async function run(sceneCode, opts = {}) {
           if (!step.toolCalls.length) {
             try {
               agentAnalysis = parseAnalysis(step.text, skillVer);
+              emit('agent:log', {
+                runId, node: node.nid, kind: 'final', round: rounds + 1,
+                level: agentAnalysis.riskLevel, confidence: agentAnalysis.confidence,
+                conclusion: agentAnalysis.conclusion,
+              });
             } catch (e) {
               s.events.push({ time: Date.now() - t0, name: 'agent.parse_failed', payload: e.message });
             }
@@ -423,6 +429,7 @@ export async function run(sceneCode, opts = {}) {
             if (!allowed.includes(tname)) {
               messages.push({ role: 'tool', tool_call_id: call.id, content: `未授权的工具：${tname}` });
               s.events.push({ time: Date.now() - t0, name: 'agent.denied', payload: `第 ${rounds + 1} 轮请求未授权工具 ${tname}` });
+              emit('agent:log', { runId, node: node.nid, kind: 'denied', round: rounds + 1, tool: tname });
               continue;
             }
             const ts2 = span(`tool.${tname}`, 'tool', s.spanId);
@@ -436,10 +443,12 @@ export async function run(sceneCode, opts = {}) {
             if (q.data) evidence[tname] = q.data;
             usedTools += 1;
             messages.push({ role: 'tool', tool_call_id: call.id, content: q.summary });
-            s.events.push({
-              time: Date.now() - t0,
-              name: 'agent.action',
-              payload: `第 ${rounds + 1} 轮 → ${tname}${why ? `（${why}）` : ''}`,
+            const line = `第 ${rounds + 1} 轮 → ${tname}${why ? `（${why}）` : ''}`;
+            s.events.push({ time: Date.now() - t0, name: 'agent.action', payload: line });
+            // 实时广播：span 要等整条流水线跑完才看得到，画布需要边跑边显示
+            emit('agent:log', {
+              runId, node: node.nid, kind: 'action', round: rounds + 1,
+              tool: tname, why, ret: q.summary,
             });
           }
         }
@@ -531,6 +540,9 @@ export async function run(sceneCode, opts = {}) {
         if (v) {
           const agree = v.agree && v.level === analysis.riskLevel;
           analysis.crossCheck = { agree, by: 'subagent', level: v.level, reason: v.reason };
+          emit('agent:log', {
+            runId, node: node.nid, kind: 'verify', agree, level: v.level, reason: v.reason,
+          });
           if (agree) {
             s.events.push({ time: Date.now() - t0, name: 'verify.agreed', payload: `复核认同：${v.reason}` });
           } else {
