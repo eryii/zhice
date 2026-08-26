@@ -79,7 +79,7 @@ export function CommandPalette({ open, onClose }) {
         out.push({
           title: 'Skill',
           items: skills.slice(0, 4).map((k) => ({
-            key: k.id, icon: <PageIcon name="skills" />, label: `${k.id} v${k.active}`, sub: `${k.scene} · Skill（编排 → 分析员）`, to: `/scene/${k.scene}?tab=flow`,
+            key: k.id, icon: <PageIcon name="skills" />, label: `${k.id} v${k.active}`, sub: `${k.scene} · Skill（编排 → 研判）`, to: `/scene/${k.scene}?tab=flow`,
           })),
         });
       }

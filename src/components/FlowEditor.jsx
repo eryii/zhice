@@ -29,14 +29,17 @@ function NodeIcon({ type }) {
 }
 
 /* 节点实时日志。运行中是流式追加，运行完是这一轮的完整回放。 */
-function NodeLog({ node, lines, step, running }) {
+function NodeLog({ node, lines, step, running, bare = false }) {
   const meta = NODE_TYPES[node.type] || { name: node.type };
   const attrs = Object.entries(step?.attrs || {});
+  const idle = !running && !step && !lines.length;
   return (
-    <div className={`node-log${running ? ' is-running' : ''}`}>
+    <div className={`node-log${running ? ' is-running' : ''}${bare ? ' is-bare' : ''}`}>
       <div className="nl-head">
-        <span className="nl-name">{meta.name}</span>
-        {running ? <span className="nl-live">进行中</span> : <span className="nl-done">本轮完成</span>}
+        {!bare && <span className="nl-name">{meta.name}</span>}
+        {running && <span className="nl-live">进行中</span>}
+        {!running && step && <span className="nl-done">完成</span>}
+        {idle && <span className="nl-done">等待中</span>}
         {step?.ms != null && <span className="nl-ms">{step.ms}ms</span>}
       </div>
 
@@ -239,7 +242,7 @@ export function FlowEditor({ flow, statuses = {}, logs = {}, steps = {}, onChang
 
   return (
     <>
-      <div className="pipeline-flow">
+      <div className="pipeline-flow is-vertical">
         {flow.map((node, i) => {
           const meta = NODE_TYPES[node.type] || { name: node.type, role: '' };
           ordinal[node.type] = (ordinal[node.type] || 0) + 1;
@@ -262,7 +265,7 @@ export function FlowEditor({ flow, statuses = {}, logs = {}, steps = {}, onChang
           const flowing = prevDone && ['running', 'waiting'].includes(st);
 
           return (
-            <div key={node.nid} style={{ display: 'contents' }}>
+            <div key={node.nid} className="pipeline-row">
               {i > 0 && (
                 <div className="step-link">
                   <div className="link-track">
@@ -312,23 +315,26 @@ export function FlowEditor({ flow, statuses = {}, logs = {}, steps = {}, onChang
                   </AnimatePresence>
                 </div>
               </motion.div>
+
+              {/* 每一步的处理内容就放在它右边，竖向排列时对齐关系最清楚。
+                  跑的过程中实时追加，跑完留在原地可回看——不用跳 Trace 页。 */}
+              <div className="pipeline-detail">
+                {(logs[node.nid] || []).length || statuses[node.nid] || steps[node.nid]
+                  ? (
+                    <NodeLog
+                      node={node}
+                      lines={logs[node.nid] || []}
+                      step={steps[node.nid]}
+                      running={st === 'running'}
+                      bare
+                    />
+                  )
+                  : <div className="pipeline-idle">未开始</div>}
+              </div>
             </div>
           );
         })}
       </div>
-
-      {/* 智能体日志：跑的过程中实时追加，跑完留在原地可回看。
-          以前这些只写进 span，要等整条流水线结束、跳到 Trace 页才看得到——
-          而「模型正在决定查什么」恰恰是过程中最该看见的东西。 */}
-      {flow.filter((n) => (logs[n.nid] || []).length || steps[n.nid]).map((n) => (
-        <NodeLog
-          key={n.nid}
-          node={n}
-          lines={logs[n.nid] || []}
-          step={steps[n.nid]}
-          running={statuses[n.nid] === 'running'}
-        />
-      ))}
 
       {editable && !running && (
         <div className="flow-palette">

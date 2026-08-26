@@ -304,7 +304,7 @@ function SceneWizard({ open, onClose, onCreated }) {
           {step === 1 && (
             <>
               <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
-                筛选员、审查员、分发员为必选项。
+                筛选、审查、分发为必选项。
               </div>
               <Space direction="vertical">
                 {AGENTS.map((a) => {

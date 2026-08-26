@@ -307,7 +307,7 @@ function FlowTab({ scene, skill, editable = true }) {
       </Descriptions>
 
       <Modal
-        title="人工确认点 · 建议员"
+        title="人工确认点 · 建议"
         open={!!confirmData}
         onOk={() => { confirmPending(runIdRef.current); setConfirmData(null); }}
         onCancel={() => { confirmPending(runIdRef.current); setConfirmData(null); }}
@@ -335,7 +335,7 @@ function FlowTab({ scene, skill, editable = true }) {
 /* ============================================================
  * Skill
  * ============================================================ */
-/* 取数员的特征与模型：这里只展示本场景切片，全量目录在工小数。
+/* 取数的特征与模型：这里只展示本场景切片，全量目录在工小数。
    特征与模型是工小数的资产，不是本场景、也不是本平台的资产——不能把外部资产伪装成自己的。 */
 function FeaturePanel({ scene }) {
   const mine = ALL_MODELS.filter((m) => (m.scenes || []).includes(scene.code));

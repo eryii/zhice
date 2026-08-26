@@ -263,7 +263,7 @@ async function realInvokeModel(req) {
       points: raw.points.slice(0, 6).map((p) => {
         const text = typeof p === 'string' ? p : String(p.text || '');
         const ev = (p && p.evidence) || null;
-        // 字段名不在可引用列表里就判为杜撰，剔除依据但保留要点，交给审查员按「依据可溯」处理
+        // 字段名不在可引用列表里就判为杜撰，剔除依据但保留要点，交给审查按「依据可溯」处理
         const valid = ev && allowed.has(ev.field);
         return { text, evidence: valid ? { field: ev.field, value: String(ev.value) } : null };
       }).filter((p) => p.text),
@@ -480,7 +480,7 @@ export function buildAnalysis(req) {
     }
   }
 
-  // 演示「禁用话术」剧本：让初稿带上绝对化表述，交给审查员打回
+  // 演示「禁用话术」剧本：让初稿带上绝对化表述，交给审查打回
   if (script.title.includes('必然违约') || (script.detail || '').includes('必然违约')) {
     a.conclusion = `${cName}涉重大诉讼，后续必然违约，建议立即压退。`;
     a.confidence = 0.83;
@@ -597,8 +597,8 @@ function scheduleReceipt(msg) {
 }
 
 export const PORT_META = {
-  model: { name: '模型调用', fn: 'invokeModel()', file: 'core/ports.js', desc: '智能体的推理入口：分析员、建议员的结构化输出都从这里出' },
-  graph: { name: '图谱查询', fn: 'graphQuery()', file: 'core/ports.js', desc: '客户信息 关系图、担保圈查一圈、取数员补上下文共用同一入口' },
+  model: { name: '模型调用', fn: 'invokeModel()', file: 'core/ports.js', desc: '智能体的推理入口：分析、建议的结构化输出都从这里出' },
+  graph: { name: '图谱查询', fn: 'graphQuery()', file: 'core/ports.js', desc: '客户信息 关系图、担保圈查一圈、取数补上下文共用同一入口' },
   delivery: { name: '触达通道', fn: 'deliver()', file: 'core/ports.js', desc: '待办 / 邮件 / 信息号 / 工单流转四渠道，带四态回执' },
 };
 

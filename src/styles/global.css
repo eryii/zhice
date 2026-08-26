@@ -1097,3 +1097,53 @@ kbd {
 .nl-ev { color: var(--ink-2); }
 .nl-ev.warn { color: var(--status-serious); }
 .nl-head .nl-ms { margin-left: auto; font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* ---------- 竖向流水线：步骤在左，它的处理内容在右 ----------
+   横排时每一步只有巴掌大，塞不下处理内容，日志只能堆在画布下面，
+   看的人得自己对应哪段日志属于哪一步。竖排之后左右对齐，关系一目了然。 */
+.pipeline-flow.is-vertical {
+  display: flex; flex-direction: column; gap: 0;
+  overflow-x: visible; padding: 6px 0 4px;
+}
+.pipeline-flow.is-vertical .pipeline-row {
+  display: grid;
+  grid-template-columns: 152px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+/* 竖排时连线改成竖的，且只占左列 */
+.pipeline-flow.is-vertical .step-link {
+  grid-column: 1; justify-self: center;
+  width: 2px; height: 14px; padding: 0;
+}
+.pipeline-flow.is-vertical .step-link .link-track {
+  width: 2px; height: 100%; background: var(--line-2); border-radius: 1px;
+}
+.pipeline-flow.is-vertical .step-link .link-pulse {
+  width: 2px; height: 100%; background: var(--brand);
+}
+.pipeline-flow.is-vertical .step-node {
+  grid-column: 1; flex: none; width: 152px;
+  text-align: left; padding: 11px 12px 10px;
+}
+.pipeline-flow.is-vertical .step-node .an-icon { font-size: 19px; }
+.pipeline-flow.is-vertical .step-node .an-role { min-height: 0; margin-top: 2px; }
+.pipeline-flow.is-vertical .step-node .an-status { display: none; }
+
+.pipeline-detail { grid-column: 2; min-width: 0; padding-top: 2px; }
+.pipeline-idle { font-size: 12px; color: var(--ink-3); padding: 10px 0 0; }
+
+/* 并排时日志不再重复步骤名，边框也去掉——左边的节点卡已经是它的标题 */
+.node-log.is-bare {
+  margin-top: 0; border: none; border-left: 2px solid var(--line);
+  border-radius: 0; background: transparent; padding: 2px 0 10px 13px;
+}
+.node-log.is-bare.is-running { border-left-color: var(--brand); background: transparent; }
+.node-log.is-bare .nl-head { margin-bottom: 6px; min-height: 18px; }
+
+@media (max-width: 720px) {
+  .pipeline-flow.is-vertical .pipeline-row { grid-template-columns: 1fr; }
+  .pipeline-flow.is-vertical .step-node { width: 100%; }
+  .pipeline-detail { grid-column: 1; }
+  .pipeline-flow.is-vertical .step-link { justify-self: start; margin-left: 20px; }
+}

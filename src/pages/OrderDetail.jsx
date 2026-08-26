@@ -184,7 +184,7 @@ export default function OrderDetail() {
           <Card
             size="small"
             title="② AI 分析"
-            extra={<span className="hint">分析员</span>}
+            extra={<span className="hint">分析</span>}
             style={{ marginTop: 14 }}
           >
             {!a ? (
@@ -388,7 +388,7 @@ export default function OrderDetail() {
                 <code className="mono">{evidence.evidence.field}</code>
               </Descriptions.Item>
               <Descriptions.Item label="取值">{evidence.evidence.value}</Descriptions.Item>
-              <Descriptions.Item label="采集环节">取数员 · 工具调用（见 Trace 的 tool span）</Descriptions.Item>
+              <Descriptions.Item label="采集环节">取数 · 工具调用（见 Trace 的 tool span）</Descriptions.Item>
               <Descriptions.Item label="支撑要点">{evidence.text}</Descriptions.Item>
             </Descriptions>
             {o.runId && (

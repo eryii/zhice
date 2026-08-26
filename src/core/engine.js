@@ -232,7 +232,7 @@ export async function run(sceneCode, opts = {}) {
   let order = null;
   const extraOrders = [];
 
-  // 同类节点可多实例，用出现次数区分职责（第二个分析员做交叉复核）
+  // 同类节点可多实例，用出现次数区分职责（第二个分析做交叉复核）
   const seen = {};
   let priorLevel = null;
 
@@ -557,7 +557,7 @@ export async function run(sceneCode, opts = {}) {
           features: signalFromLake.modelFeatures || {},
         };
       }
-      /* 第二个及以后的分析员执行交叉复核：结论分歧则下调置信度并留痕 */
+      /* 第二个及以后的分析执行交叉复核：结论分歧则下调置信度并留痕 */
       /* ---------- 独立复核（verification subagent） ----------
        * 开关打开时另派一个复核子智能体：它有自己的会话，看不到主 agent 的推理过程，
        * 只拿到结论与依据，提示词让它倾向于挑毛病——一个只会点头的复核者没有价值。

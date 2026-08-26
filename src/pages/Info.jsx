@@ -47,7 +47,7 @@ const PIPELINE = [
     items: ALL_MODELS.map((m) => `${m.name} v${m.version}`),
     note: '结构化数据不经由大模型' },
   { step: 4, title: '线索层', sub: '含分值与判定依据',
-    items: ['lake_signals', 'score / reason_codes / 特征快照', '由筛选员按分值顺序领取'],
+    items: ['lake_signals', 'score / reason_codes / 特征快照', '由筛选按分值顺序领取'],
     note: '判定依据可回溯至具体特征' },
 ];
 

@@ -1,11 +1,11 @@
 /* 工小策 · 编排模型
  *
  * 场景的执行流水线由一串节点组成，而不再是一个 squad 字符串数组。
- * 注意：这些节点是**确定性步骤**，不是智能体——不要被「筛选员/分析员」这类命名误导。
+ * 注意：这些节点是**确定性步骤**，不是智能体——不要被「筛选/分析」这类命名误导。
  * 升级的意义在于三件事：
- *   · 同类节点可多实例（两个取数员取不同工具集；二次分析员做交叉复核）
- *   · 人工确认点成为独立节点，可插在任意位置，而非写死在建议员之后
- *   · 顺序可调，但受硬约束校验（审查员必须在分发员之前等）
+ *   · 同类节点可多实例（两个取数取不同工具集；二次分析做交叉复核）
+ *   · 人工确认点成为独立节点，可插在任意位置，而非写死在建议之后
+ *   · 顺序可调，但受硬约束校验（审查必须在分发之前等）
  *
  * 运行时是顺序执行，所以流水线是线性的——不引入坐标与任意连线，
  * 那些在这个执行模型下没有语义。
@@ -13,7 +13,7 @@
 
 export const NODE_TYPES = {
   filter: {
-    type: 'filter', name: '筛选员', kind: 'step',
+    type: 'filter', name: '筛选', kind: 'step',
     role: '扫描信号、去重合并、初判紧急度',
     singleton: true, pinned: 'head', removable: false,
   },
@@ -29,12 +29,12 @@ export const NODE_TYPES = {
     singleton: false, removable: true,
   },
   review: {
-    type: 'review', name: '审查员', kind: 'step',
+    type: 'review', name: '审查', kind: 'step',
     role: '脱敏、禁用话术、依据核验、门禁',
     singleton: true, removable: false,
   },
   dispatch: {
-    type: 'dispatch', name: '分发员', kind: 'step',
+    type: 'dispatch', name: '分发', kind: 'step',
     role: '解析收件人、选择渠道、触发联动',
     singleton: true, pinned: 'tail', removable: false,
   },
@@ -46,7 +46,7 @@ export const NODE_TYPES = {
 };
 
 /* kind 只有两种：step 是确定性步骤，control 是编排原语（人工确认）。
-   目前一个真正的智能体都没有——六个「员」全是固定代码，取数员的返回值甚至是写死的字符串。
+   目前一个真正的智能体都没有——六个「员」全是固定代码，取数的返回值甚至是写死的字符串。
    S1b 把取数/分析/建议合并成 assess 之后，它会是唯一一个 kind: 'agent'。 */
 export const STEP_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'step');
 export const CONTROL_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'control');
@@ -126,9 +126,9 @@ export function applyFlow(scene, flow) {
 /**
  * 约束校验。返回 { ok, errors[], warnings[] }。
  * 硬约束来自执行语义与合规要求，不是随意加的：
- *   · 筛选员是入口，分发员是出口
- *   · 审查员必须在分发员之前，否则等于未经合规检查就触达
- *   · 分析员之前必须有取数员，否则没有上下文可分析
+ *   · 筛选是入口，分发是出口
+ *   · 审查必须在分发之前，否则等于未经合规检查就触达
+ *   · 分析之前必须有取数，否则没有上下文可分析
  */
 export function validateFlow(flow) {
   const errors = [];
@@ -137,8 +137,8 @@ export function validateFlow(flow) {
   const idxOf = (t) => types.indexOf(t);
   const countOf = (t) => types.filter((x) => x === t).length;
 
-  if (types[0] !== 'filter') errors.push('流水线必须以筛选员开始');
-  if (types[types.length - 1] !== 'dispatch') errors.push('流水线必须以分发员结束');
+  if (types[0] !== 'filter') errors.push('流水线必须以筛选开始');
+  if (types[types.length - 1] !== 'dispatch') errors.push('流水线必须以分发结束');
 
   Object.values(NODE_TYPES).filter((t) => t.singleton).forEach((t) => {
     const c = countOf(t.type);
@@ -147,7 +147,7 @@ export function validateFlow(flow) {
   });
 
   if (idxOf('review') > -1 && idxOf('dispatch') > -1 && idxOf('review') > idxOf('dispatch')) {
-    errors.push('审查员必须排在分发员之前，否则将在未经合规检查的情况下触达');
+    errors.push('审查必须排在分发之前，否则将在未经合规检查的情况下触达');
   }
 
   // 取数与分析之间的先后不再需要校验——它们在同一个 agent 里，
@@ -156,7 +156,7 @@ export function validateFlow(flow) {
 
   if (countOf('assess') > 1) warnings.push('存在多个研判节点，后续节点将执行交叉复核并在结论分歧时下调置信度');
   if (countOf('confirm') > 0 && idxOf('confirm') < idxOf('review')) {
-    warnings.push('人工确认点排在审查员之前，确认时看到的是未经合规改写的初稿');
+    warnings.push('人工确认点排在审查之前，确认时看到的是未经合规改写的初稿');
   }
 
   return { ok: errors.length === 0, errors, warnings };
@@ -167,7 +167,7 @@ export const nodeLabel = (n) => NODE_TYPES[n.type]?.name || n.type;
 /* ============================================================
  * 节点配置
  *
- * Skill 只作用于分析员——它是分析员的系统提示词与版本生命周期。
+ * Skill 只作用于分析——它是分析的系统提示词与版本生命周期。
  * 其余节点的行为参数在这里声明，由引擎在运行时读取，
  * 而不是像过去那样按场景编码写死在 engine.js 里。
  * ============================================================ */
@@ -224,7 +224,7 @@ export const NODE_CONFIG = {
     },
     requireEvidence: {
       label: '要点必须携带依据', type: 'switch', def: true,
-      hint: '关闭后审查员不再因缺少 evidence 下调置信度',
+      hint: '关闭后审查不再因缺少 evidence 下调置信度',
     },
     maxActions: {
       label: '行动项上限', type: 'number', def: 3, min: 1, max: 8,
