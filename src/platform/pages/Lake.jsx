@@ -13,6 +13,7 @@ import {
 } from '../../core/db/client.js';
 import {
   writeLake, truncateLake, writeFacts, writeFeatures, writeLeads, writeModels, truncateFacts,
+  lakeStatus, runLakeDaily,
 } from '../../core/db/repo.js';
 import { generateLake, LAKE_PRESETS } from '../lake/generator.js';
 import { generateFacts } from '../lake/facts.js';
@@ -32,6 +33,9 @@ export default function Lake() {
   const [counts, setCounts] = useState(null);
   const [progress, setProgress] = useState(null); // {label, done, total}
 
+  // 日更作业：cron 在后台跑，界面上得能看到它上次落到哪个批次
+  const [daily, setDaily] = useState(null);
+
   const [preset, setPreset] = useState('medium');
   const [customers, setCustomers] = useState(LAKE_PRESETS.medium.customers);
   const [months, setMonths] = useState(LAKE_PRESETS.medium.months);
@@ -39,6 +43,7 @@ export default function Lake() {
   const online = !!status?.ok;
 
   const refreshStats = useCallback(async () => {
+    lakeStatus().then(setDaily).catch(() => setDaily(null));
     try {
       setCounts(await tableCounts());
     } catch {
@@ -302,6 +307,51 @@ export default function Lake() {
           </Card>
         </Col>
       </Row>
+
+      {online && (
+        <Card
+          size="small"
+          title="日更作业"
+          style={{ marginTop: 14 }}
+          extra={daily && (
+            <Tag color={daily.enabled ? 'green' : 'default'}>
+              {daily.enabled ? `已在册 · ${daily.cron}` : '未启用'}
+            </Tag>
+          )}
+        >
+          <Space wrap align="center" size={16}>
+            <span style={{ fontSize: 13 }}>
+              上次批次
+              <b className="mono" style={{ marginLeft: 6 }}>{daily?.lastBatch || '—'}</b>
+              {daily?.lastRows > 0 && (
+                <span className="muted" style={{ fontSize: 12, marginLeft: 6 }}>
+                  {daily.lastRows.toLocaleString()} 行流水
+                </span>
+              )}
+            </span>
+            <Button
+              size="small"
+              loading={busy === 'daily'}
+              onClick={async () => {
+                setBusy('daily');
+                try {
+                  const r = await runLakeDaily();
+                  message.success(r.skipped
+                    ? '湖里还没有客户，先生成一次数据湖'
+                    : `日更完成：流水 ${r.txn} · 舆情 ${r.news} · 工商 ${r.filings} · 线索 ${r.signals}`, 6);
+                  refreshStats();
+                } catch (e) { message.error(e.message); } finally { setBusy(null); }
+              }}
+            >
+              立即跑一次
+            </Button>
+          </Space>
+          <div className="muted" style={{ fontSize: 12, marginTop: 8, lineHeight: 1.7 }}>
+            每天给存量客户追加一个批次日的 raw（批次取 T-1），重算特征与模型分，新线索进池。
+            与上面的「生成并写入数据湖」不同：那个是全量重建，这个是增量。
+          </div>
+        </Card>
+      )}
 
       {online && (
         <Card

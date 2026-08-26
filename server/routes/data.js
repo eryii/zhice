@@ -16,6 +16,7 @@ import { writeRows } from '../db/write.js';
 import { query, scalar, schemaReady } from '../db/pg.js';
 import { runDataTool } from '../datasvc.js';
 import { runDailyLake } from '../lakejobs.js';
+import { config } from '../config.js';
 
 /** 取白名单里的表名，非法就直接回 400 */
 function pickTable(req, reply) {
@@ -141,6 +142,21 @@ export function registerDataRoutes(app) {
       [scene, customerId || null],
     );
     return rows[0] || null;
+  });
+
+  /* ---------- 日更状态：cron 在不在册、上次落到哪个批次 ---------- */
+  app.get('/api/lake/status', async () => {
+    const [row] = await query(
+      `select max(dt)::text as last_batch,
+              (select count(*) from lake_txn_daily where dt = (select max(dt) from lake_txn_daily)) as last_rows
+         from lake_txn_daily`,
+    );
+    return {
+      enabled: config.lakeJob,
+      cron: config.lakeCron,
+      lastBatch: row?.last_batch || null,
+      lastRows: Number(row?.last_rows) || 0,
+    };
   });
 
   /* ---------- 手动跑一次日更（等不到 cron 的时候） ---------- */

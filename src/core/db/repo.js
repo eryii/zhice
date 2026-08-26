@@ -286,6 +286,10 @@ export async function peekSignal(sceneCode, customerId) {
   return toSignal(await apiPost('/api/db/signals/peek', { scene: sceneCode, customerId }));
 }
 
+/* ---------- 日更作业 ---------- */
+export const lakeStatus = () => apiGet('/api/lake/status');
+export const runLakeDaily = () => apiPost('/api/lake/daily');
+
 /** 工小数里各场景还剩多少条未消费信号 */
 export const signalBacklog = () => apiGet('/api/db/signals/backlog');
 
