@@ -71,9 +71,14 @@ export class LLMError extends Error {
 
 /**
  * 发一次对话请求。
- * @returns {{ text, usage:{input,output,cached}, model, ms }}
+ *
+ * messages 与 tools 是为 ReAct 循环加的：调用方自己维护对话历史，把上一轮的
+ * tool_calls 与 role:'tool' 结果追加进来再发下一轮。这里刻意不封装循环——
+ * 循环的步数上限、工具白名单、每轮落 span 都是编排层的事，llm.js 只管发一次请求。
+ *
+ * @returns {{ text, toolCalls, usage:{input,output,cached}, model, ms }}
  */
-export async function chat({ system, user, json = false, signal }) {
+export async function chat({ system, user, messages, tools, json = false, signal }) {
   const cfg = getLLMConfig();
   if (!cfg.baseURL || !cfg.model) throw new LLMError('未配置模型端点或模型名');
 
@@ -88,11 +93,13 @@ export async function chat({ system, user, json = false, signal }) {
 
   const body = {
     model: cfg.model,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+    messages: messages || [{ role: 'system', content: system }, { role: 'user', content: user }],
     temperature: cfg.temperature,
     max_tokens: cfg.maxTokens,
   };
-  if (json) body.response_format = { type: 'json_object' };
+  // 带工具时不能强制 json_object：模型这一轮可能要发 tool_calls 而不是最终答案
+  if (tools && tools.length) body.tools = tools;
+  else if (json) body.response_format = { type: 'json_object' };
 
   const t0 = Date.now();
   let res;
@@ -118,12 +125,17 @@ export async function chat({ system, user, json = false, signal }) {
   }
 
   const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text) throw new LLMError('模型返回内容为空');
+  const msg = data?.choices?.[0]?.message;
+  const text = msg?.content;
+  const toolCalls = msg?.tool_calls || [];
+  // 发 tool_calls 的那一轮 content 本来就是空的，不能当成出错
+  if (!text && !toolCalls.length) throw new LLMError('模型返回内容为空');
 
   const u = data.usage || {};
   return {
-    text,
+    text: text || '',
+    toolCalls,
+    raw: msg,
     model: data.model || cfg.model,
     ms: Date.now() - t0,
     usage: {

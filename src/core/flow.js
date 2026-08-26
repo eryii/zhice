@@ -211,6 +211,11 @@ export const NODE_CONFIG = {
       label: '隐私计算取数', type: 'fedTools', def: [],
       hint: '联邦参与方之间不交换明细，只返回分箱结果；勾选后进入上下文的是档位而非原值',
     },
+    maxSteps: {
+      label: '推理轮次上限', type: 'number', def: 4, min: 1, max: 10,
+      hint: 'ReAct 循环最多跑几轮。这是三类护栏里的 action-chain limit——'
+        + '没有上限的 agent 循环是生产事故的温床',
+    },
     requireEvidence: {
       label: '要点必须携带依据', type: 'switch', def: true,
       hint: '关闭后审查员不再因缺少 evidence 下调置信度',
@@ -259,13 +264,16 @@ export function cfg(node, key) {
 
 /** 场景默认的取数工具集——旧的按场景编码分支挪到这里 */
 export function defaultTools(scene) {
-  if (scene.code === 'RK-01') return ['customer_profile', 'credit_exposure', 'graph_query', 'news_search'];
+  // 这是**授权白名单**，不是必调列表——ReAct 可用时由模型从中挑，
+  // 挑白名单之外的会被拒绝并回告模型（tool-call restriction）。
+  // 押品与还款是用数平台真实提供的能力，风控线一律放开。
+  if (scene.code === 'RK-01') return ['customer_profile', 'credit_exposure', 'graph_query', 'news_search', 'collateral', 'repayment'];
   // 供应链拓客的判断依据在核心企业那一侧，不查图谱就只剩一个空壳客户
   if (scene.code === 'MK-02') return ['customer_profile', 'credit_exposure', 'graph_query', 'product_match'];
   // 代发客群是个人客户，没有授信敞口可取
   if (scene.code === 'MK-04') return ['customer_profile', 'product_match'];
   if (scene.engine === 'mk') return ['customer_profile', 'credit_exposure', 'product_match'];
-  return ['customer_profile', 'credit_exposure', 'graph_query', 'policy_lookup'];
+  return ['customer_profile', 'credit_exposure', 'graph_query', 'policy_lookup', 'collateral', 'repayment'];
 }
 
 /** 该节点是否有可配置项 */

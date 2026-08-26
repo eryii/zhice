@@ -10,7 +10,10 @@ import * as SEED from './seed.js';
 import { getState, store } from './store.js';
 import { emit } from './bus.js';
 import { checkCompliance } from './compliance.js';
-import { invokeModel, graphQuery, deliver, fedCompute, dataQuery, buildAnalysis } from './ports.js';
+import {
+  invokeModel, graphQuery, deliver, fedCompute, dataQuery, buildAnalysis,
+  agentLoopAvailable, toolSchemas, buildAgentMessages, agentStep, parseAnalysis,
+} from './ports.js';
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { getLLMConfig } from './llm.js';
@@ -274,10 +277,18 @@ export async function run(sceneCode, opts = {}) {
      * 目前取数仍是「按配置遍历固定工具集」——S5 会把它换成模型自主决定调什么、
      * 调几轮的 ReAct 循环，届时下面这个 for 会变成 while + tool_calls。 */
     if (agentId === 'assess') {
+      /* tools 是**授权白名单**，不是必调列表：
+         ReAct 可用时由模型决定这一轮调哪几个、要不要再调一轮；
+         不可用时（mock 模式或没配密钥）回落到按白名单全量遍历，
+         断网演示照样跑完。 */
+      const allowed = cfg(node, 'tools') || defaultTools(scene);
+      const maxSteps = cfg(node, 'maxSteps');
+      const useAgent = agentLoopAvailable() && !opts.forceScript;
+
       /* ── ① 取数 ── */
-      // 本轮真正取到的数据，按工具名归档——分析员的 evidence.field 只能引用这里面的东西
+      // 本轮真正取到的数据，按工具名归档——evidence.field 只能引用这里面的东西
       const evidence = {};
-      const tools = cfg(node, 'tools') || defaultTools(scene);
+      const tools = useAgent ? [] : allowed;
       const fedTools = cfg(node, 'fedTools') || [];
       for (const tname of [...tools, ...fedTools]) {
         const meta = TOOLS[tname] || { name: tname, from: '—' };
@@ -329,8 +340,75 @@ export async function run(sceneCode, opts = {}) {
         上下文包: '客户画像 + 敞口 + 关系 + 知识片段' + (fedTools.length ? ' + 联邦分箱' : ''),
       };
 
+      /* ── ①' ReAct：模型自主决定取哪些数 ──
+         每一轮 thought / action / observation 都落成 span 事件，
+         Trace 上能直接看出「模型这一步为什么要查这个」。 */
+      let agentAnalysis = null;
+      if (useAgent) {
+        const sk0 = (skill?.versions || []).find((v) => v.version === skillVer);
+        const messages = buildAgentMessages({
+          scene, script, customer, skillPrompt: sk0?.prompt, skillRefs: [],
+        });
+        const schemas = toolSchemas(allowed, TOOLS);
+        let rounds = 0;
+        let usedTools = 0;
+        for (; rounds < maxSteps; rounds += 1) {
+          // eslint-disable-next-line no-await-in-loop
+          const step = await agentStep({ messages, tools: schemas });
+          if (step.error) {
+            s.events.push({ time: Date.now() - t0, name: 'agent.error', payload: step.error });
+            break;
+          }
+          messages.push(step.raw);
+          if (!step.toolCalls.length) {
+            try {
+              agentAnalysis = parseAnalysis(step.text, skillVer);
+            } catch (e) {
+              s.events.push({ time: Date.now() - t0, name: 'agent.parse_failed', payload: e.message });
+            }
+            break;
+          }
+          for (const call of step.toolCalls) {
+            const tname = call.function?.name;
+            let why = '';
+            try { why = JSON.parse(call.function?.arguments || '{}').reason || ''; } catch { /* 参数不合法就不记原因 */ }
+            // 白名单之外的调用一律拒绝，并把拒绝也告诉模型——这是 tool-call restriction
+            if (!allowed.includes(tname)) {
+              messages.push({ role: 'tool', tool_call_id: call.id, content: `未授权的工具：${tname}` });
+              s.events.push({ time: Date.now() - t0, name: 'agent.denied', payload: `第 ${rounds + 1} 轮请求未授权工具 ${tname}` });
+              continue;
+            }
+            const ts2 = span(`tool.${tname}`, 'tool', s.spanId);
+            // eslint-disable-next-line no-await-in-loop
+            const q = tname === 'graph_query'
+              ? { summary: customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0', data: null }
+              : await dataQuery(tname, customer ? customer.id : null);
+            ts2.end = Date.now() - t0;
+            ts2.attrs = { 来源: (TOOLS[tname] || {}).from || '—', 轮次: rounds + 1, 取数理由: why || '—', 返回: q.summary };
+            if (q.unavailable) ts2.status = 'degraded';
+            if (q.data) evidence[tname] = q.data;
+            usedTools += 1;
+            messages.push({ role: 'tool', tool_call_id: call.id, content: q.summary });
+            s.events.push({
+              time: Date.now() - t0,
+              name: 'agent.action',
+              payload: `第 ${rounds + 1} 轮 → ${tname}${why ? `（${why}）` : ''}`,
+            });
+          }
+        }
+        s.attrs = {
+          决策方式: 'ReAct 循环',
+          推理轮次: `${rounds + 1} / 上限 ${maxSteps}`,
+          工具调用: usedTools,
+          授权白名单: allowed.join('、'),
+        };
+        if (agentAnalysis) analysis = agentAnalysis;
+      }
+
       /* ── ② 分析 ── */
       const realMode = getState().settings.ports.model === 'real';
+      // ReAct 已经产出结论就不再补一次单次调用
+      if (!agentAnalysis) {
       const ms = span(`model.invoke · ${realMode ? getLLMConfig().model : 'claude-fable-5(mock)'}`, 'model', s.spanId);
       // 真实模式下调用本身就要耗时，不再叠加模拟延迟
       if (!realMode) await sleep(opts.fast ? 20 : 300 + Math.random() * 300);
@@ -377,6 +455,8 @@ export async function run(sceneCode, opts = {}) {
           'tokens.cached': res.usage.cached, 结构化输出: '符合 outputSchema',
         };
       }
+      } // end !agentAnalysis —— 下面两条路径共用
+
       // 模型证据随分析一并落库，使工单上的判定依据可回溯至具体特征与贡献度
       if (signalFromLake && signalFromLake.model) {
         analysis.lead = {

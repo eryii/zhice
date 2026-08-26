@@ -115,6 +115,85 @@ function buildContext(req) {
   return rows;
 }
 
+/* ---------- ReAct：模型自主决定取哪些数 ----------
+ *
+ * 这一层只做「发一轮、把 tool_calls 交回去」，循环本身在 engine 里跑——
+ * 步数上限、工具授权白名单、每轮落 span 都是编排层的职责，不是模型客户端的。
+ *
+ * 只在真实模式且配了端点时可用。mock 模式与未配密钥时返回 supported:false，
+ * 编排层据此回落到按配置遍历固定工具集的老路径：断网也要能演示完。
+ */
+export function agentLoopAvailable() {
+  return portMode('model') === 'real' && isLLMReady();
+}
+
+/** 把工具白名单转成 OpenAI function-calling 的 schema */
+export function toolSchemas(names, meta) {
+  return names.map((n) => ({
+    type: 'function',
+    function: {
+      name: n,
+      description: `${meta[n]?.name || n}（来源：${meta[n]?.from || '—'}）`,
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string', description: '为什么这一步需要取这个数' },
+        },
+        required: ['reason'],
+      },
+    },
+  }));
+}
+
+/** 系统提示词与首轮 user 消息——与单次调用共用同一套人设和输出契约 */
+export function buildAgentMessages(req) {
+  const refBlock = (req.skillRefs || []).length
+    ? `\n\n【适用制度】\n${req.skillRefs.map((k) => `- ${k.title}：${k.text}`).join('\n')}`
+    : '';
+  const system = `${req.skillPrompt || '你是银行风险与营销分析智能体。'}${refBlock}
+你可以调用取数工具补充依据，一次可以调多个；证据足够时直接给出最终结论。
+${OUTPUT_CONTRACT}
+注意：evidence.field 只能引用你实际取到的数据字段，没取到的不许写。`;
+  const user = [
+    `【场景】${req.scene.code} ${req.scene.name}（${req.scene.engine === 'mk' ? '营销' : '风控'}）`,
+    `【信号】${req.script.title}`,
+    req.script.detail ? `【详情】${req.script.detail}` : '',
+    req.customer ? `【客户】${req.customer.name}（${req.customer.id}）` : '',
+    '',
+    '先判断还缺什么依据，需要就调工具取数；依据充分后输出最终 JSON。',
+  ].filter(Boolean).join('\n');
+  return [{ role: 'system', content: system }, { role: 'user', content: user }];
+}
+
+/** 发一轮。返回 { text, toolCalls, usage } 或 { error } */
+export async function agentStep({ messages, tools }) {
+  try {
+    return await chat({ messages, tools });
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** 把模型最终输出解析成分析对象——与单次调用共用同一套校验 */
+export function parseAnalysis(text, skillVer) {
+  const raw = extractJSON(text);
+  if (typeof raw.conclusion !== 'string' || !raw.conclusion.trim() || !Array.isArray(raw.points)) {
+    throw new Error('模型输出缺少 conclusion 或 points');
+  }
+  return {
+    conclusion: raw.conclusion.trim(),
+    riskLevel: LEVELS.includes(raw.riskLevel) ? raw.riskLevel : '黄',
+    confidence: Math.max(0, Math.min(1, Number(raw.confidence) || 0.6)),
+    points: raw.points.slice(0, 6).map((p) => ({
+      text: String(p.text || '').trim(),
+      evidence: p.evidence && p.evidence.field
+        ? { field: String(p.evidence.field), value: String(p.evidence.value ?? '') }
+        : null,
+    })).filter((p) => p.text),
+    skillVersion: skillVer,
+  };
+}
+
 async function realInvokeModel(req) {
   const fail = (reason) => ({
     data: null, degraded: true, degradeReason: reason, usage: { input: 0, output: 0 },
