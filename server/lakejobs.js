@@ -147,9 +147,14 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
   const custById = new Map(customers.map((c) => [c.id, c]));
   const richNews = await enrichNews(news, custById, log);
 
-  /* 行内：系统落库 */
+  /* 行内：系统落库。逐日流水主键是 (customer_id, dt)，重跑直接覆盖 */
   if (txn.length) await writeRows('lake_txn_daily', txn, 'upsert');
-  /* 外部：供应商推送 */
+
+  /* 外部：供应商推送。这两张表是自增主键、没有业务唯一键，insert 不幂等——
+     cron 重试或服务重启重跑一次，当天的舆情与工商就翻一倍。
+     所以先按批次日清掉再写：作业按批次可重入，重跑等于重新拉一次当天的推送。 */
+  await query('delete from lake_news where published_at::date = $1::date', [batch]);
+  await query('delete from lake_filings where filing_date::date = $1::date', [batch]);
   if (richNews.length) await writeRows('lake_news', richNews, 'insert');
   if (filings.length) await writeRows('lake_filings', filings, 'insert');
 
