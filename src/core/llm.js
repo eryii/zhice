@@ -11,7 +11,7 @@
  * 生产必须由后端代理转发，前端不持有密钥。
  */
 
-import { kv } from './env.js';
+import { kv, envVar, isBrowser } from './env.js';
 
 const LS_KEY = 'zhice.llm';
 
@@ -34,12 +34,30 @@ const DEFAULTS = {
   maxTokens: 1600,
 };
 
+/* 服务端的 kv 是进程内存，没有设置页可填——所以从环境变量读。
+   密钥留在服务端进程里，本来就该这样：浏览器那份（localStorage）是演示用的
+   临时配置，llm.js 顶部那段安全说明讲的就是它。
+   浏览器侧不读环境变量，免得把 key 打进构建产物。 */
+function fromEnv() {
+  if (isBrowser) return null;
+  const baseURL = envVar('LLM_BASE_URL');
+  const model = envVar('LLM_MODEL');
+  const apiKey = envVar('LLM_API_KEY');
+  if (!baseURL && !model && !apiKey) return null;
+  const out = { provider: 'custom' };
+  if (baseURL) out.baseURL = baseURL;
+  if (model) out.model = model;
+  if (apiKey) out.apiKey = apiKey;
+  const t = envVar('LLM_TEMPERATURE');
+  if (t) out.temperature = Number(t);
+  return out;
+}
+
 export function getLLMConfig() {
-  try {
-    return { ...DEFAULTS, ...(JSON.parse(kv.get(LS_KEY)) || {}) };
-  } catch {
-    return { ...DEFAULTS };
-  }
+  let saved = {};
+  try { saved = JSON.parse(kv.get(LS_KEY)) || {}; } catch { /* 坏缓存忽略 */ }
+  // 顺序：默认 → 环境变量 → 运行时手动设置（setLLMConfig 优先级最高，测试要用）
+  return { ...DEFAULTS, ...(fromEnv() || {}), ...saved };
 }
 
 export function setLLMConfig(patch) {
