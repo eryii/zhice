@@ -3,13 +3,12 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Card, Table, Tag, Button, Modal, Steps, Input, Select, InputNumber,
-  Space, Checkbox, Result, App as AntApp, Statistic, Row, Col,
+  Space, Radio, Result, App as AntApp, Statistic, Row, Col,
 } from 'antd';
 import { useStore, store } from '../core/store.js';
-import { AGENTS } from '../core/seed.js';
 import { fmtDate } from '../core/format.js';
 import { run } from '../core/engine.js';
-import { NODE_TYPES } from '../core/flow.js';
+import { NODE_TYPES, PIPELINES } from '../core/flow.js';
 import { POSITIONS, LINE_DEPT, ownsScene, canCreateScene, primaryLine, ownerForNew, sceneOwner } from '../core/org.js';
 import { PageHeader } from '../components/Common.jsx';
 import { ActionIcon, AgentIcon } from '../icons.jsx';
@@ -155,7 +154,7 @@ function SceneWizard({ open, onClose, onCreated }) {
     name: preset ? '结算资金沉淀挖潜' : '自定义场景',
     signal: preset ? '对公账户日均沉淀上台阶' : '',
     action: preset ? '现金管理 / 对公理财' : '',
-    squad: AGENTS.map((a) => a.id),
+    squad: [...PIPELINES.full],
     sla: 72,
     channel: 'todo',
   });
@@ -304,30 +303,33 @@ function SceneWizard({ open, onClose, onCreated }) {
           {step === 1 && (
             <>
               <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
-                筛选、审查、分发为必选项。
+                流水线只有两条基线。节点顺序是硬约束——审查必须在分发之前，
+                否则就是未经合规检查触达——所以这里选的是形态，不是节点。
               </div>
-              <Space direction="vertical">
-                {AGENTS.map((a) => {
-                  const locked = NODE_TYPES[a.id]?.removable === false;
-                  return (
-                    <Checkbox
-                      key={a.id}
-                      disabled={locked}
-                      checked={data.squad.includes(a.id)}
-                      onChange={(e) => {
-                        const order = AGENTS.map((x) => x.id);
-                        const set2 = new Set(data.squad);
-                        if (e.target.checked) set2.add(a.id); else set2.delete(a.id);
-                        set({ squad: order.filter((x) => set2.has(x)) });
-                      }}
-                    >
-                      <AgentIcon name={a.id} style={{ color: 'var(--ink-3)' }} /> <b>{a.name}</b>
-                      <span className="muted" style={{ fontSize: 12 }}> · {a.role}</span>
-                      {locked && <Tag icon={<ActionIcon name="perm" />} style={{ marginLeft: 6 }}>必选</Tag>}
-                    </Checkbox>
-                  );
-                })}
-              </Space>
+              <Radio.Group
+                value={PIPELINES.full.every((t) => data.squad.includes(t)) ? 'full' : 'channel'}
+                onChange={(e) => set({ squad: [...PIPELINES[e.target.value]] })}
+              >
+                <Space direction="vertical" size={10}>
+                  {Object.entries(PIPELINES).map(([key, types]) => (
+                    <Radio key={key} value={key}>
+                      <b>{key === 'full' ? '研判型' : '通道型'}</b>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {key === 'full'
+                          ? ' · 经智能体研判与合规审查后生成工单'
+                          : ' · 命中即按模板触达，不研判也不建工单'}
+                      </span>
+                      <div style={{ marginTop: 4 }}>
+                        {types.map((t) => (
+                          <Tag key={t} style={{ marginInlineEnd: 4 }}>
+                            <AgentIcon name={t} style={{ color: 'var(--ink-3)' }} /> {NODE_TYPES[t]?.name || t}
+                          </Tag>
+                        ))}
+                      </div>
+                    </Radio>
+                  ))}
+                </Space>
+              </Radio.Group>
               <pre className="code-block" style={{ marginTop: 14 }}>
 {`squad: [${data.squad.map((x) => `'${x}'`).join(', ')}]`}
               </pre>

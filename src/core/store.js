@@ -12,7 +12,7 @@ import * as SEED from './seed.js';
 import { emit, uid } from './bus.js';
 import { visible, profile, sceneOwner } from './org.js';
 import { kv } from './env.js';
-import { foldLegacy, foldLegacyFlow } from './flow.js';
+
 
 const KEY = 'zhice-state-v4';
 
@@ -245,21 +245,30 @@ function load() {
       });
       if (swept) console.info(`[store] ${swept} 条推送在进程退出时未收尾，已标记为中断`);
 
-      // 迁移：取数员/分析员/建议员合并成研判（assess）。老缓存里的 flow 与 squad
-      // 还带着三个旧节点类型，不折叠的话画布会渲染出不存在的节点、引擎也匹配不上分支。
+      /* 迁移：流水线不再可编排，节点配置从 scene.flow[i].config（按位置）
+         搬到 scene.nodeConfig（按节点类型）。老缓存里的 flow 搬完就丢——
+         留着只会让人以为还能改顺序。取数员/分析员/建议员三个旧类型的配置
+         并到 assess 上，它们本来就是同一个节点被拆开的。 */
+      const LEGACY_ASSESS = ['collect', 'analyze', 'advise'];
       (state.scenes || []).forEach((sc) => {
-        if (Array.isArray(sc.flow) && sc.flow.length) sc.flow = foldLegacyFlow(sc.flow);
-        if (Array.isArray(sc.squad) && sc.squad.length) sc.squad = foldLegacy(sc.squad);
+        if (Array.isArray(sc.flow) && sc.flow.length) {
+          const nodeConfig = { ...(sc.nodeConfig || {}) };
+          sc.flow.forEach((n) => {
+            if (!n || !n.config || !Object.keys(n.config).length) return;
+            const type = LEGACY_ASSESS.includes(n.type) ? 'assess' : n.type;
+            nodeConfig[type] = { ...(nodeConfig[type] || {}), ...n.config };
+          });
+          // 早期版本的等级词表误用「蓝」，与实际的「绿」对不上，
+          // 会让所有绿色信号在筛选处被静默丢弃。就地纠正。
+          if (nodeConfig.filter && nodeConfig.filter.minLevel === '蓝') nodeConfig.filter.minLevel = '绿';
+          sc.nodeConfig = Object.keys(nodeConfig).length ? nodeConfig : undefined;
+        }
+        delete sc.flow;
         if (sc.intervention && sc.intervention.advise) {
           sc.intervention = { ...sc.intervention, assess: sc.intervention.advise };
           delete sc.intervention.advise;
         }
       });
-      // 迁移：早期版本的等级词表误用「蓝」，与实际的「绿」对不上，
-      // 会让所有绿色信号在筛选员处被静默丢弃。这里就地纠正。
-      (state.scenes || []).forEach((sc) => (sc.flow || []).forEach((n) => {
-        if (n.config && n.config.minLevel === '蓝') n.config.minLevel = '绿';
-      }));
       ['customers', 'edges', 'signals'].forEach((k) => {
         if (!Array.isArray(state[k])) state[k] = [];
       });

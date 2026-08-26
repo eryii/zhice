@@ -8,9 +8,9 @@
  */
 import { useState, useRef, useReducer, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Alert, Select, InputNumber, Switch, Card, Descriptions } from 'antd';
+import { Select, InputNumber, Switch, Card, Descriptions } from 'antd';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
-import { NODE_TYPES, newNid, validateFlow, NODE_CONFIG, TOOLS, FED_TOOLS, cfg } from '../core/flow.js';
+import { NODE_TYPES, NODE_CONFIG, TOOLS, FED_TOOLS, cfg } from '../core/flow.js';
 import { USERS, profile } from '../core/org.js';
 import { AgentIcon, ActionIcon } from '../icons.jsx';
 
@@ -313,32 +313,23 @@ function NodeConfigPanel({ node, onChange, onClose, extra }) {
  * 研判是唯一的智能体节点。以前六个方块横排、四个挂锁，等于告诉用户
  * 「这儿有东西但你动不了」，是最差的表达。
  * 唯一真正可调的是「研判后要不要人工确认」，那是一个开关，不是一次拖拽。 */
-export function FlowEditor({ flow, statuses = {}, logs = {}, steps = {}, onChange, editable = true, running = false, renderNodeExtra }) {
+export function FlowEditor({
+  flow, statuses = {}, logs = {}, steps = {},
+  onConfigChange, onConfirmToggle,
+  editable = true, running = false, renderNodeExtra,
+}) {
   const { enabled, dur } = useMotionPrefs();
   const [selNid, setSelNid] = useState(null);
 
-  const check = validateFlow(flow);
-
+  /* 形态由 normalizeFlow 生成，只有两条基线加一个开关，不可能拼出非法的流水线——
+     所以这里不再做合法性校验。以前那套 validateFlow 是为「用户能任意拖拽」准备的，
+     自由度撤掉之后它校验的是自己生成的东西，永远通过。 */
   const confirmNode = flow.find((n) => n.type === 'confirm') || null;
 
-  /* 人工确认点插在研判之后、合规之前——确认时看到的应是已经过合规改写的稿子，
-     所以不能放在合规后面；也不能放在研判前面，那时还没有可确认的内容。 */
   const toggleConfirm = (on) => {
-    if (!on) {
-      if (confirmNode && selNid === confirmNode.nid) setSelNid(null);
-      onChange(flow.filter((n) => n.type !== 'confirm'));
-      return;
-    }
-    const next = flow.slice();
-    const at = next.findIndex((n) => n.type === 'review');
-    const idx = at === -1 ? Math.max(next.length - 1, 0) : at;
-    next.splice(idx, 0, { nid: newNid('confirm'), type: 'confirm', config: { role: 'wang' } });
-    onChange(next);
+    if (!on && confirmNode && selNid === confirmNode.nid) setSelNid(null);
+    onConfirmToggle(on);
   };
-
-  const setCfg = (nid, key, value) => onChange(flow.map(
-    (n) => (n.nid === nid ? { ...n, config: { ...(n.config || {}), [key]: value } } : n),
-  ));
 
   const selected = flow.find((n) => n.nid === selNid) || null;
 
@@ -459,32 +450,11 @@ export function FlowEditor({ flow, statuses = {}, logs = {}, steps = {}, onChang
       {editable && !running && selected && (
         <NodeConfigPanel
           node={selected}
-          onChange={(k, v) => setCfg(selected.nid, k, v)}
+          onChange={(k, v) => onConfigChange(selected.type, k, v)}
           onClose={() => setSelNid(null)}
           extra={renderNodeExtra ? renderNodeExtra(selected) : null}
-        />
-      )}
-
-      {editable && !check.ok && (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginTop: 12 }}
-          message="流水线不合法，无法执行"
-          description={<ul style={{ margin: 0, paddingLeft: 18 }}>{check.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
-        />
-      )}
-      {editable && check.ok && check.warnings.length > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginTop: 12 }}
-          message="提示"
-          description={<ul style={{ margin: 0, paddingLeft: 18 }}>{check.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
         />
       )}
     </>
   );
 }
-
-export { validateFlow };

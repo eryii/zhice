@@ -46,120 +46,74 @@ export const NODE_TYPES = {
 };
 
 /* kind 只有两种：step 是确定性步骤，control 是编排原语（人工确认）。
-   目前一个真正的智能体都没有——六个「员」全是固定代码，取数的返回值甚至是写死的字符串。
-   S1b 把取数/分析/建议合并成 assess 之后，它会是唯一一个 kind: 'agent'。 */
-export const STEP_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'step');
-export const CONTROL_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'control');
+   assess 是全系统唯一的 kind: 'agent'。 */
 
-let seq = 0;
-export const newNid = (type) => `${type}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+/* ============================================================
+ * 固定形态
+ *
+ * 流水线原来是可自由编排的：节点能拖、能删、能插、能改顺序，外加一套硬约束校验
+ * 兜底（筛选必须在头、审查必须在分发之前…）。实测 22 个场景只落在三种形态上，
+ * 自定义 flow 一个都没有——那套自由度是为零个用户服务的。
+ *
+ * 现在只有两条基线加一个开关。真实的变化维度是节点的**配置**（等级门槛、
+ * 去重窗口、工具白名单、SLA），不是节点的顺序，配置那部分原样保留。
+ * ============================================================ */
+export const PIPELINES = {
+  // 研判型：走完整链路，产出工单
+  full: ['filter', 'assess', 'review', 'dispatch'],
+  // 通道型：命中即按模板触达，不经研判也不建工单（到期提醒、资讯直达）
+  channel: ['filter', 'dispatch'],
+};
 
-/* 老数据兼容：squad 里的 collect / analyze / advise 折叠成一个 assess。
-   折叠而不是逐个映射——否则 ['collect','analyze','advise'] 会变成三个研判节点。 */
-const LEGACY_ASSESS = new Set(['collect', 'analyze', 'advise']);
+/* 老 squad 里 collect / analyze / advise 是三个节点，后来合并成了 assess。
+   这里只用来判断「这个场景要不要研判」，不再做逐节点折叠。 */
+const ASSESS_ALIAS = new Set(['assess', 'collect', 'analyze', 'advise']);
 
-export function foldLegacy(types) {
-  const out = [];
-  types.forEach((t) => {
-    const v = LEGACY_ASSESS.has(t) ? 'assess' : t;
-    if (v === 'assess' && out[out.length - 1] === 'assess') return;
-    out.push(v);
-  });
-  return out;
-}
-
-/** 把已存的 flow 节点列表就地折叠（store 载入时迁移用） */
-export function foldLegacyFlow(flow) {
-  const out = [];
-  flow.forEach((n) => {
-    if (!LEGACY_ASSESS.has(n.type)) { out.push(n); return; }
-    if (out[out.length - 1]?.type === 'assess') {
-      // 合并配置：三个老节点各自的配置项并到同一个 assess 上
-      out[out.length - 1].config = { ...(out[out.length - 1].config || {}), ...(n.config || {}) };
-      return;
-    }
-    out.push({ ...n, type: 'assess', nid: n.nid.replace(/^(collect|analyze|advise)/, 'assess') });
-  });
-  return out;
-}
+/** 场景走哪条基线：squad 里出现过研判（或它的老名字）就是研判型 */
+export const shapeOf = (scene) => ((scene.squad || []).some((t) => ASSESS_ALIAS.has(t)) ? 'full' : 'channel');
 
 /**
  * 把场景归一化成节点列表。
- * 老数据只有 squad + intervention，这里向后兼容地转换一次。
+ *
+ * 不再读 scene.flow —— 流水线不可编排之后那就是死字段，继续读它只会让
+ * 「库里存着一个谁也改不动的旧形状」这种问题悄悄留在数据里。
+ *
+ * 节点配置改挂在 scene.nodeConfig 上，按**节点类型**索引而不是按位置。
+ * 形态固定之后每种节点至多一个实例，类型就是唯一键；而位置索引在形态变化时
+ * 会静默错位（原来第 2 个节点的配置跑到新的第 2 个节点上），是个隐患。
  */
 export function normalizeFlow(scene) {
-  if (Array.isArray(scene.flow) && scene.flow.length) return scene.flow;
-
-  // 老数据的 squad 里是 collect / analyze / advise 三项，折叠成一个 assess；
-  // 连续重复的只留一个，否则一条流水线会冒出三个研判节点
-  const squad = foldLegacy(scene.squad || ['filter', 'dispatch']);
-  const flow = [];
+  const types = [...PIPELINES[shapeOf(scene)]];
+  /* 人工确认仍然可配，但它是一个开关，不是一个能拖到任意位置的节点：
+     研判之后、审查之前是唯一有意义的位置——早于研判没有东西可确认，
+     晚于审查则确认的是已经发出去的东西。 */
+  if ((scene.intervention || {}).assess === 'confirm') {
+    types.splice(types.indexOf('assess') + 1, 0, 'confirm');
+  }
+  const stored = scene.nodeConfig || {};
   // nid 必须是确定性的：界面与引擎各自调用一次 normalizeFlow，
   // 若用时间戳生成 id，两边算出的节点 id 对不上，运行时节点就永远不会点亮。
-  const push = (t, config) => flow.push({ nid: `${t}-${flow.length}`, type: t, ...(config ? { config } : {}) });
-  squad.forEach((t) => {
-    if (!NODE_TYPES[t]) return;
-    push(t);
-    // 老的 intervention 声明等价于在该智能体之后插一个人工确认节点
-    if ((scene.intervention || {})[t] === 'confirm') push('confirm', { role: 'wang' });
+  return types.map((t, i) => {
+    const config = { ...(t === 'confirm' ? { role: 'wang' } : {}), ...(stored[t] || {}) };
+    return {
+      nid: `${t}-${i}`,
+      type: t,
+      ...(Object.keys(config).length ? { config } : {}),
+    };
   });
-  return flow;
 }
 
-/** 节点列表回写场景：同时维护 squad 与 intervention，保证既有逻辑与库结构不变 */
-export function applyFlow(scene, flow) {
-  // 空流水线一定是异常（校验器也不会放行），写进去会让 normalizeFlow 静默回落到 squad，
-  // 表现为"配置莫名其妙丢了"。这里直接拒绝。
-  if (!Array.isArray(flow) || flow.length === 0) return scene;
-  scene.flow = flow;
-  scene.squad = flow.filter((n) => NODE_TYPES[n.type]?.kind === 'step').map((n) => n.type);
-  const intervention = {};
-  flow.forEach((n, i) => {
-    if (n.type !== 'confirm') return;
-    const prev = [...flow.slice(0, i)].reverse().find((x) => NODE_TYPES[x.type]?.kind === 'step');
-    if (prev) intervention[prev.type] = 'confirm';
-  });
-  scene.intervention = Object.keys(intervention).length ? intervention : undefined;
+/** 改一项节点配置。写在场景上，按节点类型索引。 */
+export function setNodeConfig(scene, type, key, value) {
+  const nodeConfig = { ...(scene.nodeConfig || {}) };
+  const one = { ...(nodeConfig[type] || {}) };
+  // 置回默认值就把这一项删掉，别让 nodeConfig 里堆满与默认值相同的冗余项
+  if (value === undefined || value === null || value === (NODE_CONFIG[type] || {})[key]?.def) delete one[key];
+  else one[key] = value;
+  if (Object.keys(one).length) nodeConfig[type] = one;
+  else delete nodeConfig[type];
+  scene.nodeConfig = Object.keys(nodeConfig).length ? nodeConfig : undefined;
   return scene;
-}
-
-/**
- * 约束校验。返回 { ok, errors[], warnings[] }。
- * 硬约束来自执行语义与合规要求，不是随意加的：
- *   · 筛选是入口，分发是出口
- *   · 审查必须在分发之前，否则等于未经合规检查就触达
- *   · 分析之前必须有取数，否则没有上下文可分析
- */
-export function validateFlow(flow) {
-  const errors = [];
-  const warnings = [];
-  const types = flow.map((n) => n.type);
-  const idxOf = (t) => types.indexOf(t);
-  const countOf = (t) => types.filter((x) => x === t).length;
-
-  if (types[0] !== 'filter') errors.push('流水线必须以筛选开始');
-  if (types[types.length - 1] !== 'dispatch') errors.push('流水线必须以分发结束');
-
-  Object.values(NODE_TYPES).filter((t) => t.singleton).forEach((t) => {
-    const c = countOf(t.type);
-    if (c === 0) errors.push(`缺少${t.name}`);
-    if (c > 1) errors.push(`${t.name}只能有一个`);
-  });
-
-  if (idxOf('review') > -1 && idxOf('dispatch') > -1 && idxOf('review') > idxOf('dispatch')) {
-    errors.push('审查必须排在分发之前，否则将在未经合规检查的情况下触达');
-  }
-
-  // 取数与分析之间的先后不再需要校验——它们在同一个 agent 里，
-  // 由 ReAct 循环自己决定取几轮，不是两个节点的排序问题
-  if (idxOf('assess') === -1) warnings.push('流水线里没有研判节点，将直接按原始信号建单');
-
-  if (countOf('assess') > 1) warnings.push('存在多个研判节点，后续节点将执行交叉复核并在结论分歧时下调置信度');
-  if (countOf('confirm') > 0 && idxOf('confirm') < idxOf('review')) {
-    warnings.push('人工确认点排在审查之前，确认时看到的是未经合规改写的初稿');
-  }
-
-  return { ok: errors.length === 0, errors, warnings };
 }
 
 export const nodeLabel = (n) => NODE_TYPES[n.type]?.name || n.type;

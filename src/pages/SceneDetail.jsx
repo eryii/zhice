@@ -20,7 +20,7 @@ import { fmtDur, fmtDate, fmtTime } from '../core/format.js';
 import { PageHeader, EmptyState, ConfidenceBar, EngineTag } from '../components/Common.jsx';
 import { FlowEditor } from '../components/FlowEditor.jsx';
 import { canEditScene, sceneOwnerName } from '../core/org.js';
-import { normalizeFlow, applyFlow, validateFlow } from '../core/flow.js';
+import { normalizeFlow, setNodeConfig, NODE_TYPES } from '../core/flow.js';
 import { GroupedHBar } from '../components/Charts.jsx';
 import { FEATURE_CATALOG } from '../core/lake/features.js';
 import { ALL_MODELS, MODEL_KIND_LABEL } from '../core/lake/modelConfig.js';
@@ -176,14 +176,23 @@ function FlowTab({ scene, skill, editable = true }) {
     return () => offs.forEach((f) => f());
   }, []);
 
-  const check = validateFlow(flow);
+  /* 形态固定之后可调的只剩两样：节点配置、要不要人工确认。
+     两条路径都直接改场景，再从场景重新生成流水线——界面不再持有可编辑的
+     flow 数组，也就不会出现「画布上的顺序和库里存的对不上」这种状态。 */
+  const refresh = () => { setFlow(normalizeFlow(scene)); store.save(); };
 
-  const onFlowChange = (next) => {
-    setFlow(next);
-    applyFlow(scene, next);
+  const onConfigChange = (type, key, value) => {
+    setNodeConfig(scene, type, key, value);
+    store.audit(store.role().name, '节点配置',
+      `${scene.code} ${NODE_TYPES[type]?.name || type}·${key} → ${value}`);
+    refresh();
+  };
+
+  const onConfirmToggle = (on) => {
+    scene.intervention = on ? { ...(scene.intervention || {}), assess: 'confirm' } : undefined;
     store.audit(store.role().name, '编排调整',
-      `${scene.code} 流水线 → [${next.map((n) => n.type).join(' → ')}]`);
-    store.save();
+      `${scene.code} 研判后人工确认 → ${on ? '开' : '关'}`);
+    refresh();
   };
 
   const trigger = async () => {
@@ -221,7 +230,7 @@ function FlowTab({ scene, skill, editable = true }) {
           type="primary"
           icon={<ActionIcon name="run" />}
           loading={running}
-          disabled={!check.ok || !editable}
+          disabled={!editable}
           onClick={trigger}
           style={{ marginLeft: 'auto' }}
         >
@@ -234,7 +243,8 @@ function FlowTab({ scene, skill, editable = true }) {
         statuses={statuses}
         logs={logs}
         steps={steps}
-        onChange={onFlowChange}
+        onConfigChange={onConfigChange}
+        onConfirmToggle={onConfirmToggle}
         editable={editable}
         running={running}
         renderNodeExtra={(node) => {
