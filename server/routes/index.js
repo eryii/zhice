@@ -54,7 +54,10 @@ export async function registerRoutes(app) {
         source: req.headers['x-source'] || 'api',
         scenario, skillVersion, autoConfirm, fast: true,
       });
-      return { run: res.run, orders: res.orders?.map((o) => o.id) || [] };
+      // 引擎返回的是 { run, order, extraOrders }——没有 orders 这个字段。
+      // 之前取 res.orders 恒为 undefined，于是这个接口不管建没建工单都回空数组。
+      const made = [res.order, ...(res.extraOrders || [])].filter(Boolean);
+      return { run: res.run, orders: made.map((o) => o.id) };
     } catch (e) {
       return reply.code(400).send({ error: e.message });
     }

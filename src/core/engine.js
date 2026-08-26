@@ -243,7 +243,7 @@ export async function run(sceneCode, opts = {}) {
     return s;
   };
 
-  const root = span(`squad.run · ${sceneCode}`, 'squad', null);
+  const root = span(`pipeline.run · ${sceneCode}`, 'pipeline', null);
   root.attrs = { 'skill.version': skillVer, scenario: scenarioKey, source: runRec.source };
 
   let analysis = null;
@@ -263,9 +263,11 @@ export async function run(sceneCode, opts = {}) {
     const nth = seen[agentId];
     const label = nth > 1 ? `${meta.name} #${nth}` : meta.name;
 
-    emit('agent:start', { runId, agent: node.nid, type: agentId });
-    const s = span(`${meta.kind === 'control' ? 'control' : 'agent'}.${agentId} · ${label}`,
-      meta.kind === 'control' ? 'guardrail' : 'agent', root.spanId);
+    emit('step:start', { runId, agent: node.nid, type: agentId });
+    /* span 名前缀即节点性质：control 是编排原语，step 是确定性步骤。
+       等 assess 合并出来（kind: 'agent'）时，它会是唯一带 agent. 前缀的一段。 */
+    const s = span(`${meta.kind}.${agentId} · ${label}`,
+      meta.kind === 'control' ? 'guardrail' : meta.kind, root.spanId);
     await sleep(delay * (0.6 + Math.random() * 0.7));
 
     /* ---- 人工确认：独立控制节点，可插在任意位置 ---- */
@@ -274,14 +276,14 @@ export async function run(sceneCode, opts = {}) {
         s.events.push({ time: Date.now() - t0, name: 'human.confirmed', payload: '（快速模式自动确认）' });
       } else {
         s.status = 'awaiting_human';
-        emit('agent:waiting', { runId, agent: node.nid, advice, analysis, role: cfg(node, 'role') });
+        emit('step:waiting', { runId, agent: node.nid, advice, analysis, role: cfg(node, 'role') });
         await new Promise((resolve) => { pendingConfirms[runId] = resolve; });
         s.status = 'ok';
         s.events.push({ time: Date.now() - t0, name: 'human.confirmed', payload: '人工确认通过' });
       }
       s.attrs = { 确认角色: profile(cfg(node, 'role'))?.title || '主管' };
       s.end = Date.now() - t0;
-      emit('agent:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+      emit('step:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
       continue;
     }
 
@@ -309,7 +311,7 @@ export async function run(sceneCode, opts = {}) {
         s.status = 'degraded';
         s.attrs.结果 = `低于最低处理等级「${minLevel}」，信号已丢弃`;
         s.end = Date.now() - t0;
-        emit('agent:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+        emit('step:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
         runRec.status = 'ok';
         runRec.durMs = Date.now() - t0;
         root.end = runRec.durMs;
@@ -560,7 +562,7 @@ export async function run(sceneCode, opts = {}) {
     }
 
     s.end = Date.now() - t0;
-    emit('agent:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+    emit('step:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
   }
 
   root.end = Date.now() - t0;

@@ -381,11 +381,11 @@ body {
 .viz-tooltip .tt-row .tt-val { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 /* ---------- 执行流水线 ---------- */
-.agent-flow {
+.pipeline-flow {
   display: flex; align-items: stretch; gap: 0;
   overflow-x: auto; padding: 22px 4px 12px;
 }
-.agent-node {
+.step-node {
   position: relative;
   flex: 0 0 132px;
   border: 1.5px solid var(--line-2);
@@ -395,28 +395,28 @@ body {
   background: var(--surface-1);
   transition: border-color var(--motion-base), box-shadow var(--motion-base), background var(--motion-base);
 }
-.agent-node.off { opacity: .4; border-style: dashed; }
-.agent-node.running { border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 20%, transparent); }
-.agent-node.done { border-color: var(--status-good); }
-.agent-node.error { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 8%, var(--surface-1)); }
-.agent-node.waiting { border-color: var(--status-warning); box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-warning) 25%, transparent); }
-.agent-node .an-icon { font-size: 25px; line-height: 1.2; }
-.agent-node .an-name { font-weight: 650; font-size: 13.5px; margin: 3px 0 1px; }
-.agent-node .an-role { font-size: 10.5px; color: var(--ink-3); line-height: 1.4; min-height: 30px; }
-.agent-node .an-status { font-size: 11px; margin-top: 5px; min-height: 18px; color: var(--ink-2); }
-.agent-node .an-toggle { position: absolute; top: 5px; right: 6px; }
+.step-node.off { opacity: .4; border-style: dashed; }
+.step-node.running { border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 20%, transparent); }
+.step-node.done { border-color: var(--status-good); }
+.step-node.error { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 8%, var(--surface-1)); }
+.step-node.waiting { border-color: var(--status-warning); box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-warning) 25%, transparent); }
+.step-node .an-icon { font-size: 25px; line-height: 1.2; }
+.step-node .an-name { font-weight: 650; font-size: 13.5px; margin: 3px 0 1px; }
+.step-node .an-role { font-size: 10.5px; color: var(--ink-3); line-height: 1.4; min-height: 30px; }
+.step-node .an-status { font-size: 11px; margin-top: 5px; min-height: 18px; color: var(--ink-2); }
+.step-node .an-toggle { position: absolute; top: 5px; right: 6px; }
 
-.agent-link {
+.step-link {
   flex: 0 0 34px;
   display: grid; place-items: center;
   position: relative;
 }
-.agent-link .link-track {
+.step-link .link-track {
   width: 100%; height: 2px;
   background: var(--line-2); border-radius: 2px;
   position: relative; overflow: hidden;
 }
-.agent-link .link-pulse {
+.step-link .link-pulse {
   position: absolute; inset: 0;
   background: linear-gradient(90deg, transparent, var(--brand), transparent);
 }
@@ -892,17 +892,17 @@ kbd {
 }
 
 /* ---------- 流水线编排：拖拽与节点库 ---------- */
-.agent-node.control {
+.step-node.control {
   border-style: dashed;
   border-color: var(--status-warning);
   background: color-mix(in srgb, var(--status-warning) 5%, var(--surface-1));
 }
-.agent-node.dragging { opacity: .4; }
-.agent-node.drop-target {
+.step-node.dragging { opacity: .4; }
+.step-node.drop-target {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px var(--brand-weak);
 }
-.agent-node .an-nth { color: var(--ink-3); font-weight: 400; font-size: 11.5px; }
+.step-node .an-nth { color: var(--ink-3); font-weight: 400; font-size: 11.5px; }
 .an-remove {
   cursor: pointer;
   color: var(--ink-3);
@@ -932,7 +932,7 @@ kbd {
 }
 .flow-chip:hover { border-color: var(--brand); color: var(--brand); }
 
-.agent-node.selected {
+.step-node.selected {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
 }

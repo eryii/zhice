@@ -1,6 +1,7 @@
 /* 工小策 · 编排模型
  *
  * 场景的执行流水线由一串节点组成，而不再是一个 squad 字符串数组。
+ * 注意：这些节点是**确定性步骤**，不是智能体——不要被「筛选员/分析员」这类命名误导。
  * 升级的意义在于三件事：
  *   · 同类节点可多实例（两个取数员取不同工具集；二次分析员做交叉复核）
  *   · 人工确认点成为独立节点，可插在任意位置，而非写死在建议员之后
@@ -12,32 +13,32 @@
 
 export const NODE_TYPES = {
   filter: {
-    type: 'filter', name: '筛选员', kind: 'agent',
+    type: 'filter', name: '筛选员', kind: 'step',
     role: '扫描信号、去重合并、初判紧急度',
     singleton: true, pinned: 'head', removable: false,
   },
   collect: {
-    type: 'collect', name: '取数员', kind: 'agent',
+    type: 'collect', name: '取数员', kind: 'step',
     role: '查图谱、调工具补上下文',
     singleton: false, removable: true,
   },
   analyze: {
-    type: 'analyze', name: '分析员', kind: 'agent',
+    type: 'analyze', name: '分析员', kind: 'step',
     role: '结构化分析：结论/要点/依据/置信度',
     singleton: false, removable: true,
   },
   advise: {
-    type: 'advise', name: '建议员', kind: 'agent',
+    type: 'advise', name: '建议员', kind: 'step',
     role: '匹配产品、处置动作、生成话术',
     singleton: false, removable: true,
   },
   review: {
-    type: 'review', name: '审查员', kind: 'agent',
+    type: 'review', name: '审查员', kind: 'step',
     role: '脱敏、禁用话术、依据核验、门禁',
     singleton: true, removable: false,
   },
   dispatch: {
-    type: 'dispatch', name: '分发员', kind: 'agent',
+    type: 'dispatch', name: '分发员', kind: 'step',
     role: '解析收件人、选择渠道、触发联动',
     singleton: true, pinned: 'tail', removable: false,
   },
@@ -48,7 +49,10 @@ export const NODE_TYPES = {
   },
 };
 
-export const AGENT_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'agent');
+/* kind 只有两种：step 是确定性步骤，control 是编排原语（人工确认）。
+   目前一个真正的智能体都没有——六个「员」全是固定代码，取数员的返回值甚至是写死的字符串。
+   S1b 把取数/分析/建议合并成 assess 之后，它会是唯一一个 kind: 'agent'。 */
+export const STEP_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'step');
 export const CONTROL_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 'control');
 
 let seq = 0;
@@ -81,11 +85,11 @@ export function applyFlow(scene, flow) {
   // 表现为"配置莫名其妙丢了"。这里直接拒绝。
   if (!Array.isArray(flow) || flow.length === 0) return scene;
   scene.flow = flow;
-  scene.squad = flow.filter((n) => NODE_TYPES[n.type]?.kind === 'agent').map((n) => n.type);
+  scene.squad = flow.filter((n) => NODE_TYPES[n.type]?.kind === 'step').map((n) => n.type);
   const intervention = {};
   flow.forEach((n, i) => {
     if (n.type !== 'confirm') return;
-    const prev = [...flow.slice(0, i)].reverse().find((x) => NODE_TYPES[x.type]?.kind === 'agent');
+    const prev = [...flow.slice(0, i)].reverse().find((x) => NODE_TYPES[x.type]?.kind === 'step');
     if (prev) intervention[prev.type] = 'confirm';
   });
   scene.intervention = Object.keys(intervention).length ? intervention : undefined;

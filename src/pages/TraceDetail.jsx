@@ -20,8 +20,11 @@ const KIND_COLOR = {
   graph: 'var(--series-3)',
 };
 
+/* step 是确定性步骤，agent 是真正的智能体（合并出 assess 之后才会出现）。
+   两个都留着，Trace 上一眼能看出这一段是代码跑的还是模型自己决定的。 */
 const KIND_NAME = {
-  agent: '智能体', tool: '工具', model: '模型', delivery: '触达', graph: '图谱', squad: '编排',
+  step: '步骤', agent: '智能体', tool: '工具', model: '模型',
+  delivery: '触达', graph: '图谱', pipeline: '流水线',
 };
 
 export default function TraceDetail() {
@@ -194,6 +197,7 @@ export default function TraceDetail() {
           onChange={setTab}
           items={[
             { key: 'all', label: `全部节点（${spans.length}）` },
+            { key: 'step', label: '步骤' },
             { key: 'agent', label: '智能体' },
             { key: 'model', label: '模型调用' },
             { key: 'tool', label: '工具调用' },
@@ -205,7 +209,7 @@ export default function TraceDetail() {
 
         {spans.length > 0 && !['guardrail', 'out'].includes(tab) && (
           <div className="viz-legend" style={{ marginTop: 12 }}>
-            {Object.entries(KIND_NAME).filter(([k]) => k !== 'squad').map(([k, n]) => (
+            {Object.entries(KIND_NAME).filter(([k]) => k !== 'pipeline').map(([k, n]) => (
               <span key={k}>
                 <span className="swatch" style={{ background: KIND_COLOR[k] }} />
                 {n}

@@ -160,11 +160,11 @@ function FlowTab({ scene, skill, editable = true }) {
 
   useEffect(() => {
     const offs = [
-      on('agent:start', (d) => setStatuses((s) => ({ ...s, [d.agent]: 'running' }))),
-      on('agent:done', (d) => setStatuses((s) => ({
+      on('step:start', (d) => setStatuses((s) => ({ ...s, [d.agent]: 'running' }))),
+      on('step:done', (d) => setStatuses((s) => ({
         ...s, [d.agent]: d.status === 'degraded' ? 'degraded' : 'done',
       }))),
-      on('agent:waiting', (d) => {
+      on('step:waiting', (d) => {
         runIdRef.current = d.runId;
         setStatuses((s) => ({ ...s, [d.agent]: 'waiting' }));
         setConfirmData(d);

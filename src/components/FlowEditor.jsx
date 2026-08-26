@@ -11,7 +11,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Tooltip, Tag, Alert, Space, Select, InputNumber, Switch, Card, Descriptions } from 'antd';
 import { CloseOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
-import { NODE_TYPES, AGENT_TYPES, CONTROL_TYPES, newNid, validateFlow, NODE_CONFIG, TOOLS, FED_TOOLS, cfg, hasConfig } from '../core/flow.js';
+import { NODE_TYPES, STEP_TYPES, CONTROL_TYPES, newNid, validateFlow, NODE_CONFIG, TOOLS, FED_TOOLS, cfg, hasConfig } from '../core/flow.js';
 import { USERS, profile } from '../core/org.js';
 import { AgentIcon, ActionIcon } from '../icons.jsx';
 
@@ -166,7 +166,7 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
 
   return (
     <>
-      <div className="agent-flow">
+      <div className="pipeline-flow">
         {flow.map((node, i) => {
           const meta = NODE_TYPES[node.type] || { name: node.type, role: '' };
           ordinal[node.type] = (ordinal[node.type] || 0) + 1;
@@ -174,7 +174,7 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
           const st = statuses[node.nid] || 'idle';
           const locked = meta.removable === false;
 
-          const cls = ['agent-node'];
+          const cls = ['step-node'];
           if (st === 'running') cls.push('running');
           else if (st === 'done') cls.push('done');
           else if (st === 'degraded') cls.push('error');
@@ -190,7 +190,7 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
           return (
             <div key={node.nid} style={{ display: 'contents' }}>
               {i > 0 && (
-                <div className="agent-link">
+                <div className="step-link">
                   <div className="link-track">
                     <AnimatePresence>
                       {flowing && enabled && (
@@ -268,7 +268,7 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
         <div className="flow-palette">
           <span className="flow-palette-label"><PlusOutlined /> 添加节点</span>
           <Space size={6} wrap>
-            {[...AGENT_TYPES, ...CONTROL_TYPES]
+            {[...STEP_TYPES, ...CONTROL_TYPES]
               .filter((t) => !(t.singleton && flow.some((n) => n.type === t.type)))
               .map((t) => (
                 <Tooltip key={t.type} title={t.role}>
