@@ -268,28 +268,59 @@ export async function run(sceneCode, opts = {}) {
     }
 
     if (agentId === 'filter') {
-      st().signals.unshift({
-        id: signalFromLake ? signalFromLake.id : store.nextSigId(),
-        scene: sceneCode, customerId: script.customer,
-        level: script.level, title: script.title, time: Date.now(), status: 'picked',
-      });
       runRec.counts.signals = script.batch ? script.batch.length : 1;
       const minLevel = cfg(node, 'minLevel');
       const lvIdx = LEVEL_ORDER.indexOf(script.level);
       const minIdx = LEVEL_ORDER.indexOf(minLevel);
       // 认不出的等级一律放行，绝不能因为词表对不上就把信号静默丢掉
       const dropped = lvIdx >= 0 && minIdx >= 0 && lvIdx < minIdx;
+
+      /* 去重：原来只是把 dedupHours 拼成一句「同源 24h 窗口」的展示文本，
+         一行去重逻辑都没有——界面上说得像模像样，实际全放行。
+         真做法是查本场景同一客户在窗口内已经处理过的信号：同源重复触发
+         （同一条舆情被多家媒体转载、同一笔逾期连续几天扫到）不该反复建单，
+         一线会被同一件事骚扰好几次。 */
+      const windowH = cfg(node, 'dedupHours');
+      const since = Date.now() - windowH * 3600e3;
+      const dupes = st().signals.filter((x) => x.scene === sceneCode
+        && x.customerId === script.customer
+        && x.time >= since);
+      const isDupe = dupes.length > 0 && !!script.customer;
+
+      st().signals.unshift({
+        id: signalFromLake ? signalFromLake.id : store.nextSigId(),
+        scene: sceneCode, customerId: script.customer,
+        level: script.level, title: script.title, time: Date.now(),
+        status: isDupe ? 'merged' : 'picked',
+      });
+
       s.attrs = {
         命中信号: runRec.counts.signals,
-        信号来源: signalFromLake ? `工小数 lake_signals · ${signalFromLake.source}` : '内置剧本',
-        去重合并: `同源 ${cfg(node, 'dedupHours')}h 窗口`,
+        信号来源: `工小数 lake_signals · ${signalFromLake.source || '—'}`,
+        去重合并: isDupe
+          ? `${windowH}h 内同客户同场景已有 ${dupes.length} 条，本次合并`
+          : `${windowH}h 内无同源信号`,
         紧急度: `${script.level}级`,
         等级门槛: minLevel,
       };
+      s.events.push({
+        time: Date.now() - t0,
+        name: 'filter.signal',
+        payload: `${script.title}（${script.level}级${script.customer ? ` · ${script.customer}` : ''}）`,
+      });
+      if (isDupe) {
+        const last = dupes[0];
+        s.events.push({
+          time: Date.now() - t0,
+          name: 'filter.dedup',
+          payload: `与 ${new Date(last.time).toLocaleString('zh-CN', { hour12: false })} 的「${last.title}」同源，合并处理`,
+        });
+      }
       if (dropped) {
         // 低于门槛：整条流水线在此终止，不再往下走
         s.status = 'degraded';
-        s.attrs.结果 = `低于最低处理等级「${minLevel}」，信号已丢弃`;
+        s.attrs.结果 = `${script.level}级 低于门槛「${minLevel}」，信号丢弃，流水线终止`;
+        s.events.push({ time: Date.now() - t0, name: 'filter.dropped', payload: s.attrs.结果 });
         s.end = Date.now() - t0;
         emit('step:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
         runRec.status = 'ok';
@@ -689,6 +720,14 @@ export async function run(sceneCode, opts = {}) {
         }
 
         runRec.counts.delivered++;
+        // 派给谁、凭什么派——这条以前只进工单时间轴和子 span，
+        // 画布上「触达 1 人次」等于什么都没说
+        s.events.push({
+          time: Date.now() - t0,
+          name: 'dispatch.route',
+          payload: `${c ? c.name : '—'} → ${profile(assignee)?.name || assignee}`
+            + `（${profile(assignee)?.title || '—'}）：${route.reason}`,
+        });
         const ds = span(`delivery.${ch0}`, 'delivery', s.spanId);
         ds.end = Date.now() - t0;
         ds.attrs = {
@@ -722,7 +761,12 @@ export async function run(sceneCode, opts = {}) {
     }
 
     s.end = Date.now() - t0;
-    emit('step:done', { runId, agent: node.nid, status: s.status, attrs: s.attrs });
+    /* attrs 与 events 一并广播：画布上每一步都要能说清自己干了什么——
+       筛选了哪条信号、去重命中没有、合规查出什么、派给谁 SLA 多久。
+       以前这些只写进 span，得跳到 Trace 页才看得到。 */
+    emit('step:done', {
+      runId, agent: node.nid, status: s.status, attrs: s.attrs, events: s.events, ms: s.end - s.start,
+    });
   }
 
   root.end = Date.now() - t0;

@@ -1088,3 +1088,12 @@ kbd {
 .nl-final { color: var(--ink-1); }
 .nl-verify { color: var(--ink-2); }
 .nl-verify.bad { color: var(--status-serious); font-weight: 550; }
+
+/* 确定性步骤的处理结果：键值标签 + 事件行 */
+.nl-attrs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.nl-attr { display: inline-flex; font-size: 11px; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.nl-attr-k { padding: 1px 5px; background: var(--surface-1); color: var(--ink-3); }
+.nl-attr-v { padding: 1px 6px; color: var(--ink-2); max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-ev { color: var(--ink-2); }
+.nl-ev.warn { color: var(--status-serious); }
+.nl-head .nl-ms { margin-left: auto; font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }

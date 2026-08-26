@@ -148,6 +148,8 @@ function FlowTab({ scene, skill, editable = true }) {
   const [statuses, setStatuses] = useState({});
   // 每个节点的实时日志：nid → 事件数组。跑完之后不清空，点节点还能回看
   const [logs, setLogs] = useState({});
+  // 每个确定性步骤的处理结果：nid → { attrs, events, ms }
+  const [steps, setSteps] = useState({});
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
   const [confirmData, setConfirmData] = useState(null);
@@ -156,10 +158,12 @@ function FlowTab({ scene, skill, editable = true }) {
   useEffect(() => {
     const offs = [
       on('step:start', (d) => setStatuses((s) => ({ ...s, [d.agent]: 'running' }))),
-      on('run:start', () => { setLogs({}); }),
-      on('step:done', (d) => setStatuses((s) => ({
-        ...s, [d.agent]: d.status === 'degraded' ? 'degraded' : 'done',
-      }))),
+      on('run:start', () => { setLogs({}); setSteps({}); }),
+      on('step:done', (d) => {
+        setStatuses((s) => ({ ...s, [d.agent]: d.status === 'degraded' ? 'degraded' : 'done' }));
+        // 确定性步骤没有 agent:log，它们的处理内容靠这里带出来
+        setSteps((m) => ({ ...m, [d.agent]: { attrs: d.attrs, events: d.events, ms: d.ms } }));
+      }),
       on('agent:log', (d) => setLogs((m) => ({
         ...m, [d.node]: [...(m[d.node] || []), d],
       }))),
@@ -229,6 +233,7 @@ function FlowTab({ scene, skill, editable = true }) {
         flow={flow}
         statuses={statuses}
         logs={logs}
+        steps={steps}
         onChange={onFlowChange}
         editable={editable}
         running={running}

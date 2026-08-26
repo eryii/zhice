@@ -29,14 +29,38 @@ function NodeIcon({ type }) {
 }
 
 /* 节点实时日志。运行中是流式追加，运行完是这一轮的完整回放。 */
-function NodeLog({ node, lines, running }) {
+function NodeLog({ node, lines, step, running }) {
   const meta = NODE_TYPES[node.type] || { name: node.type };
+  const attrs = Object.entries(step?.attrs || {});
   return (
     <div className={`node-log${running ? ' is-running' : ''}`}>
       <div className="nl-head">
         <span className="nl-name">{meta.name}</span>
         {running ? <span className="nl-live">进行中</span> : <span className="nl-done">本轮完成</span>}
+        {step?.ms != null && <span className="nl-ms">{step.ms}ms</span>}
       </div>
+
+      {/* 确定性步骤的处理结果：筛了哪条、去重命中没有、合规查出什么、派给谁。
+          这些以前只写进 span，要跳到 Trace 页才看得到。 */}
+      {attrs.length > 0 && (
+        <div className="nl-attrs">
+          {attrs.map(([k, v]) => (
+            <span key={k} className="nl-attr">
+              <span className="nl-attr-k">{k}</span>
+              <span className="nl-attr-v">{String(v)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {/* agent.* 事件与下面的实时日志是同一件事，日志那边更详细（带返回值），
+          这里滤掉，免得同样内容在一张卡里出现两遍。 */}
+      {(step?.events || [])
+        .filter((e) => !(lines.length && e.name.startsWith('agent.')))
+        .map((e, i) => (
+          <div key={`e${i}`} className={`nl-line nl-ev${/dropped|dedup|guardrail|denied|brake|escalated/.test(e.name) ? ' warn' : ''}`}>
+            {String(e.payload || '')}
+          </div>
+        ))}
       {lines.map((l, i) => {
         if (l.kind === 'start') {
           return (
@@ -180,7 +204,7 @@ function NodeConfigPanel({ node, onChange, onClose, extra }) {
  * 研判是唯一的智能体节点。以前六个方块横排、四个挂锁，等于告诉用户
  * 「这儿有东西但你动不了」，是最差的表达。
  * 唯一真正可调的是「研判后要不要人工确认」，那是一个开关，不是一次拖拽。 */
-export function FlowEditor({ flow, statuses = {}, logs = {}, onChange, editable = true, running = false, renderNodeExtra }) {
+export function FlowEditor({ flow, statuses = {}, logs = {}, steps = {}, onChange, editable = true, running = false, renderNodeExtra }) {
   const { enabled, dur } = useMotionPrefs();
   const [selNid, setSelNid] = useState(null);
 
@@ -296,8 +320,14 @@ export function FlowEditor({ flow, statuses = {}, logs = {}, onChange, editable 
       {/* 智能体日志：跑的过程中实时追加，跑完留在原地可回看。
           以前这些只写进 span，要等整条流水线结束、跳到 Trace 页才看得到——
           而「模型正在决定查什么」恰恰是过程中最该看见的东西。 */}
-      {flow.filter((n) => (logs[n.nid] || []).length).map((n) => (
-        <NodeLog key={n.nid} node={n} lines={logs[n.nid]} running={statuses[n.nid] === 'running'} />
+      {flow.filter((n) => (logs[n.nid] || []).length || steps[n.nid]).map((n) => (
+        <NodeLog
+          key={n.nid}
+          node={n}
+          lines={logs[n.nid] || []}
+          step={steps[n.nid]}
+          running={statuses[n.nid] === 'running'}
+        />
       ))}
 
       {editable && !running && (
