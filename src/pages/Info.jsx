@@ -20,12 +20,14 @@ import { RoleIcon, AgentIcon, PageIcon } from '../icons.jsx';
 const LOOP = [
   { no: 1, name: '感知', agent: 'filter', actor: null, surface: '无人值守 · cron',
     what: '定时调度自工小数读取模型线索，按分值降序领取，去重合并并初判紧急度。' },
+  /* 洞察 / 研判 / 决策 是业务上的三步，技术上是**同一个智能体的一次 ReAct 循环**：
+     推理正是驱动下一次取数的东西，切开就成了按工种拆的反模式。 */
   { no: 2, name: '洞察', agent: 'assess', actor: null, surface: '无人值守',
-    what: '查询客户信息 与关系图谱，汇集画像、敞口、担保圈与政策条文形成上下文。' },
+    what: '智能体自主决定取哪些数——工具受授权白名单与轮次上限约束，每次调用留痕。' },
   { no: 3, name: '研判', agent: 'assess', actor: null, surface: '无人值守',
-    what: '输出结构化结论：结论、要点、每点的 evidence 引用与置信度。' },
+    what: '同一次循环内产出结论、要点、每点的 evidence 引用与置信度；证据不足就再取一轮。' },
   { no: 4, name: '决策', agent: 'assess', actor: 'wang', surface: '桌面端 · 场景配置确认点',
-    what: '生成行动建议与话术；高风险及集团业务在此暂停，由支行行长确认。' },
+    what: '同一次循环内给出行动建议与话术（产品经准入校验）；开了确认点则在此暂停等人。' },
   { no: 5, name: '行动', agent: 'dispatch', actor: 'zhang', surface: '移动端 · 企业微信待办',
     what: '审查放行后解析收件人并选择渠道，一线在移动端接单、拜访并回填结论。' },
   { no: 6, name: '进化', agent: null, actor: 'chen', surface: '桌面端 · 评测中心',
