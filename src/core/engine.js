@@ -26,6 +26,7 @@ import {
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { sellableTo, productById } from './lake/products.js';
+import { runSubAgent, runSubAgents } from './subagent.js';
 import { getLLMConfig } from './llm.js';
 import { routeAssignee, escalationChain, profile } from './org.js';
 
@@ -688,18 +689,76 @@ export async function relatedScan(seedCustomerId, edgeTypes) {
   };
   runRec.spans.push(root);
 
+  /* ---------- 扇出：每户派一个子智能体独立排查 ----------
+   * 这是系统里第二处真正的 multi-agent（orchestrator-worker）。判据：
+   *   并行 ✓        圈内各户互不依赖
+   *   上下文隔离 ✓  A 户的流水押品对判断 B 户毫无用处，混在一个上下文里只会互相污染
+   * 每个子 agent 有自己的消息历史、自己的工具调用、自己的结论——不是一个循环里
+   * 换个客户号再跑一遍。没配模型时返回 null，回落到确定性摘要。
+   */
+  const SUB_TOOLS = ['customer_profile', 'credit_exposure', 'collateral', 'repayment'];
+  const subjects = members.map((cid) => store.customer(cid)).filter(Boolean);
+  const useAgents = agentLoopAvailable();
+
+  if (useAgents) {
+    root.events.push({
+      time: Date.now() - t0,
+      name: 'orchestrator.fanout',
+      payload: `派出 ${subjects.length} 个子智能体，并发上限 4，各自授权 ${SUB_TOOLS.length} 个工具`,
+    });
+  }
+
+  const findings = useAgents
+    ? await runSubAgents(subjects, async (c) => {
+      const sp = {
+        spanId: `sp-sub-${c.id}`, parentSpanId: root.spanId,
+        name: `subagent.assess · ${c.name}`, kind: 'agent',
+        start: Date.now() - t0, end: null, status: 'ok', attrs: {}, events: [],
+      };
+      runRec.spans.push(sp);
+      const r = await runSubAgent({
+        subject: c,
+        context: `风险源 ${seed.name} 已劣变，${c.name} 与其处于同一担保圈（${(edgeTypes || ['guarantee']).join('/')}关系）。`
+          + '请评估该主体自身的代偿能力与经营状况。',
+        tools: SUB_TOOLS,
+        maxSteps: 3,
+        onEvent: (e) => sp.events.push({ time: Date.now() - t0, ...e }),
+      });
+      sp.end = Date.now() - t0;
+      if (r) {
+        sp.attrs = { 等级: r.level, 置信度: r.confidence, 推理轮次: r.rounds, 工具调用: r.toolCalls };
+      } else {
+        sp.status = 'degraded';
+        sp.attrs = { 结果: '子智能体未给出结论，回落固定摘要' };
+      }
+      return r;
+    })
+    : subjects.map(() => null);
+
+  /* ---------- 汇总：编排者按子智能体的结论决定等级与 SLA ---------- */
   const created = [];
-  for (const cid of members) {
-    const c = store.customer(cid);
-    // 圈内每户按各自属地派单——同一个担保圈可能横跨多个支行
+  subjects.forEach((c, i) => {
+    const f = findings[i];
+    const level = f ? f.level : '橙';
+    // 等级由子智能体的结论决定，红色缩短一半 SLA——这是编排者的职责，不是子 agent 的
+    const slaHours = level === '红' ? 12 : 24;
     const route = routeAssignee(c, 'rk');
     const o = {
-      id: store.nextOrderId(), scene: 'RK-02', engine: 'rk', customerId: cid,
-      title: `${c.name} · 担保圈传导排查（风险源：${seed.name}）`, level: '橙', status: 'NEW',
+      id: store.nextOrderId(), scene: 'RK-02', engine: 'rk', customerId: c.id,
+      title: `${c.name} · 担保圈传导排查（风险源：${seed.name}）`,
+      level, status: 'NEW',
       assignee: route.to, orgId: c.orgId, routeReason: route.reason,
-      createdAt: Date.now(), slaDue: Date.now() + 24 * 3600e3,
-      aiSummary: `风险源 ${seed.name} 劣变，${c.name} 处于同一担保圈，须核查代偿能力与自身经营状况`,
-      analysis: null, advice: null, runId,
+      createdAt: Date.now(), slaDue: Date.now() + slaHours * 3600e3,
+      aiSummary: f
+        ? f.conclusion
+        : `风险源 ${seed.name} 劣变，${c.name} 处于同一担保圈，须核查代偿能力与自身经营状况`,
+      analysis: f
+        ? {
+          conclusion: f.conclusion, riskLevel: f.level, confidence: f.confidence,
+          points: f.points, skillVersion: runRec.skillVersion, from: 'subagent',
+        }
+        : null,
+      advice: null, runId,
       timeline: [
         { time: Date.now(), text: `关联排查批量生成（${runId}）` },
         { time: Date.now(), text: `派单至 ${profile(route.to)?.name || route.to}：${route.reason}` },
@@ -707,21 +766,29 @@ export async function relatedScan(seedCustomerId, edgeTypes) {
     };
     st().orders.unshift(o);
     created.push(o);
-    runRec.counts.orders++;
-    runRec.counts.delivered++;
+    runRec.counts.orders += 1;
+    runRec.counts.delivered += 1;
     runRec.spans.push({
-      spanId: `sp-${cid}`, parentSpanId: root.spanId, name: `order.create · ${c.name}`, kind: 'delivery',
-      start: Date.now() - t0, end: Date.now() - t0 + 40, status: 'ok', attrs: { 工单: o.id }, events: [],
+      spanId: `sp-ord-${c.id}`, parentSpanId: root.spanId, name: `order.create · ${c.name}`, kind: 'delivery',
+      start: Date.now() - t0, end: Date.now() - t0 + 40, status: 'ok',
+      attrs: { 工单: o.id, 等级: level, SLA: `${slaHours}h` }, events: [],
     });
-    // 批量排查同样是派单，走待办渠道；workorder 渠道只承载升级/督办类流转知会
     deliver({ to: route.to, channel: 'todo', title: `【排查】${o.title}`, body: o.aiSummary.slice(0, 60), orderId: o.id });
-    emit('scan:progress', { done: created.length, total: members.length, customer: c.name });
-    await sleep(160);
+    emit('scan:progress', { done: created.length, total: subjects.length, customer: c.name });
+  });
+
+  const withFinding = findings.filter(Boolean).length;
+  root.attrs.子智能体 = useAgents ? `${withFinding} / ${subjects.length} 户给出结论` : '未启用（未配模型）';
+  const reds = created.filter((o) => o.level === '红').length;
+  if (reds) {
+    root.events.push({ time: Date.now() - t0, name: 'orchestrator.aggregate', payload: `${reds} 户判定为红色，SLA 缩短至 12h` });
   }
 
   root.end = Date.now() - t0;
   runRec.durMs = root.end;
-  store.audit('系统', '关联排查', `以 ${seed.name} 为源，沿担保关系批量生成排查工单 ${created.length} 条`);
+  if (useAgents && withFinding < subjects.length) runRec.degraded = true;
+  store.audit('系统', '关联排查', `以 ${seed.name} 为源，沿担保关系批量生成排查工单 ${created.length} 条`
+    + (useAgents ? `（${withFinding} 户由子智能体独立研判）` : ''));
   store.save();
   emit('run:done', { runId, run: runRec });
   emit('scan:done', { created });
