@@ -6,24 +6,20 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Card, Segmented, Input, Button, Space, Tag, Alert, Descriptions,
+  Card, Input, Button, Space, Tag, Alert, Descriptions,
   App as AntApp, Row, Col,
 } from 'antd';
 import { ExportOutlined } from '@ant-design/icons';
-import { useStore, store, restoreLocalLake } from '../../core/store.js';
 import {
   readConfig, writeConfig, clearConfig, ping, DEFAULT_BASE,
 } from '../../core/db/client.js';
-import {
-  DATASOURCE, hydrate, seedAppConfig, truncateApp, signalBacklog, isRemote,
-} from '../../core/db/repo.js';
-import { startSync, stopSync, flushNow, markAllShipped } from '../../core/db/sync.js';
+import { hydrate, seedAppConfig, truncateApp, signalBacklog } from '../../core/db/repo.js';
+import { flushNow, markAllShipped } from '../../core/db/sync.js';
 
 /** 工小数与本系统同仓库构建，产物平级放，所以是相对路径 */
 const SHU_URL = './platform.html';
 
 export default function DataAccess() {
-  const state = useStore();
   const { message, modal } = AntApp.useApp();
 
   const [conf, setConf] = useState(() => readConfig());
@@ -33,7 +29,6 @@ export default function DataAccess() {
   const [backlog, setBacklog] = useState(null);
   const [progress, setProgress] = useState(null);
 
-  const source = state.settings.datasource;
   const online = !!status?.ok;
 
   const refreshStats = useCallback(async () => {
@@ -68,37 +63,6 @@ export default function DataAccess() {
     setConf(c);
     setBase(c.base);
     message.info(`已恢复默认地址 ${c.base}`);
-  };
-
-  /* ---------- 数据源切换 ---------- */
-  const switchSource = async (v) => {
-    if (v === DATASOURCE.LOCAL) {
-      flushNow();
-      stopSync();
-      store.setSetting('datasource', v);
-      // 接工小数时湖数据不落盘，切回来要从种子重建，否则客户列表是空的
-      if (restoreLocalLake()) message.info('已切回本地模式，客户与线索已从内置种子重建');
-      else message.info('已切回本地模式，数据读写限于本机');
-      return;
-    }
-    const r = await test();
-    if (!r.ok) { message.error(r.message); return; }
-
-    setBusy('hydrate');
-    store.setSetting('datasource', v);
-    try {
-      const n = await hydrate((label) => setProgress({ label }));
-      markAllShipped();
-      startSync();
-      message.success(`已接入工小数：客户 ${n.lake_customers} · 工单 ${n.app_orders} · 推送 ${n.app_runs}`);
-      refreshStats();
-    } catch (e) {
-      store.setSetting('datasource', DATASOURCE.LOCAL);
-      restoreLocalLake();
-      message.error(`拉取失败：${e.message}`);
-    } finally {
-      setBusy(null); setProgress(null);
-    }
   };
 
   const pull = async () => {
@@ -164,38 +128,20 @@ export default function DataAccess() {
         )}
       />
 
-      <Card size="small" title="数据源" style={{ marginBottom: 14 }}>
-        <Space wrap align="center">
-          <Segmented
-            value={source}
-            onChange={switchSource}
-            disabled={!!busy}
-            options={[
-              { label: '本地（localStorage）', value: DATASOURCE.LOCAL },
-              { label: '工小数（本地镜像库）', value: DATASOURCE.SERVER },
-            ]}
-          />
-          {source === DATASOURCE.SERVER && isRemote() && (
-            online
-              ? <Tag color="green">已接入 · 读写走数据库</Tag>
-              : <Tag color="red">服务未就绪</Tag>
-          )}
-          {source === DATASOURCE.LOCAL && <Tag>离线可用</Tag>}
-          {busy === 'hydrate' && <Tag color="processing">{progress?.label || '拉取中'}…</Tag>}
-          {busy === 'seed' && <Tag color="processing">{progress?.label || '推送中'}…</Tag>}
-        </Space>
-        <div className="muted" style={{ fontSize: 12.5, marginTop: 10, lineHeight: 1.7 }}>
-          本地模式不产生网络请求，客户与线索取自内置种子；
-          接入工小数后客户与线索取自它的湖表，工单、台账与审计写回 <code className="mono">app_*</code>（约 1 秒防抖批量提交）。
-          读写都经本机 API 服务转到 Postgres 镜像库，浏览器侧不持有任何数据库凭据。
+      <Card size="small" title="工作集" style={{ marginBottom: 14 }}>
+        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.7 }}>
+          客户与线索取自工小数的 <code className="mono">lake_*</code> 表，
+          工单、台账与审计写回 <code className="mono">app_*</code>（约 1 秒防抖批量提交）。
+          读写都经本机 API 服务转到 Postgres，浏览器侧不持有任何数据库凭据。
         </div>
-
         <Space wrap style={{ marginTop: 12 }}>
-          <Button disabled={!isRemote() || !online} loading={busy === 'hydrate'} onClick={pull}>重新拉取</Button>
+          <Button disabled={!online} loading={busy === 'hydrate'} onClick={pull}>重新拉取</Button>
           <Button disabled={!online} loading={busy === 'seed'} onClick={pushConfig}>推送平台配置</Button>
           <Button danger disabled={!online} loading={busy === 'clear'} onClick={clearApp}>
             清空平台业务数据
           </Button>
+          {busy === 'hydrate' && <Tag color="processing">{progress?.label || '拉取中'}…</Tag>}
+          {busy === 'seed' && <Tag color="processing">{progress?.label || '推送中'}…</Tag>}
         </Space>
         <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
           「推送平台配置」把本机的场景注册表、Skill 与评测用例写进 <code className="mono">app_scenes / app_skills / app_evals</code>——

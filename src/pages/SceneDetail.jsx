@@ -16,7 +16,6 @@ import { useStore, store, SKILL_LIFECYCLE } from '../core/store.js';
 import { AGENTS, SCENARIO_SCRIPTS, KNOWLEDGE } from '../core/seed.js';
 import { on } from '../core/bus.js';
 import { run, confirmPending, preview } from '../core/engine.js';
-import { isRemote } from '../core/db/repo.js';
 import { fmtDur, fmtDate, fmtTime } from '../core/format.js';
 import { PageHeader, EmptyState, ConfidenceBar, EngineTag } from '../components/Common.jsx';
 import { FlowEditor } from '../components/FlowEditor.jsx';
@@ -219,7 +218,7 @@ function FlowTab({ scene, skill, editable = true }) {
               style={{ width: 200 }}
               options={[
                 ...scenKeys.map((k) => ({ value: k, label: SCENARIO_NAME[k] || k })),
-                ...(isRemote() ? [{ value: '__lead__', label: '模型线索队列（按分值）' }] : []),
+                { value: '__lead__', label: '模型线索队列（按分值）' },
               ]}
             />
           </>
@@ -350,7 +349,6 @@ function FlowTab({ scene, skill, editable = true }) {
 /* 取数员的特征与模型：这里只展示本场景切片，全量目录在工小数。
    特征与模型是工小数的资产，不是本场景、也不是本平台的资产——不能把外部资产伪装成自己的。 */
 function FeaturePanel({ scene }) {
-  const remote = isRemote();
   const mine = ALL_MODELS.filter((m) => (m.scenes || []).includes(scene.code));
   // 三类模型的输入声明方式不同：评分卡是 items[].key，异常检测是 field，图模型是 edgeTypes
   const inputsOf = (m) => {
@@ -370,10 +368,6 @@ function FeaturePanel({ scene }) {
           </Button>
         )}
       >
-        {!remote && (
-          <Alert type="info" showIcon style={{ marginBottom: 10 }}
-            message="当前为本地数据源，特征与模型层未启用；接入工小数后本场景的信号将由下列模型产出" />
-        )}
         {mine.length === 0
           ? <EmptyState text="本场景的信号不来自模型，由规则或外部事件直接触发" hint={undefined} />
           : (

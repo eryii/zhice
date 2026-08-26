@@ -29,7 +29,6 @@ const listeners = new Set();
      graph     内存图遍历，数据来自 lake_relations；换外部图数据库才需要切 real
      delivery  浏览器端没有可调的消息网关，real 分支目前是空的 */
 export const DEFAULT_SETTINGS = {
-  datasource: 'server', // server | local —— 本机 API 服务连不上时启动自动回落 local
   theme: 'system',
   density: 'default',
   motion: 'normal',
@@ -218,13 +217,11 @@ function load() {
       // 避免每次启动都把用户手动切回本地的选择覆盖掉。
       if (!state._prodDefaults) {
         state._prodDefaults = true;
-        if (state.settings.datasource === 'local') state.settings.datasource = 'server';
         if (state.settings.ports.model === 'mock') state.settings.ports.model = 'real';
         delete state.settings.demoMode;
       }
-      // 迁移：数据源从「浏览器直连 Supabase」改成「本机 API 服务 + 本地镜像库」，
-      // 枚举值随之改名。不改的话 isRemote() 恒假——界面显示已接入，却一行也不写库。
-      if (state.settings.datasource === 'supabase') state.settings.datasource = 'server';
+      // 迁移：数据源不再可切换，历史设置里的 datasource 一律丢弃
+      delete state.settings.datasource;
       /* 收尾僵尸「运行中」：一次推送把 status 置为 running，跑完才改成 ok。
          进程中途退出（关页面、服务重启、常驻调度被 kill）就永久停在 running，
          台账会一直攒这种 0ms 的行，而且「运行中」是个会误导人的状态——
@@ -267,14 +264,6 @@ function load() {
   save();
 }
 /** 回落本地模式时重建湖数据——远程模式下它们不落盘，回落后必须补上 */
-export function restoreLocalLake() {
-  if ((state.customers || []).length) return false;
-  state.customers = JSON.parse(JSON.stringify(SEED.CUSTOMERS));
-  state.edges = JSON.parse(JSON.stringify(SEED.EDGES));
-  save();
-  return true;
-}
-
 load();
 
 /* ---------- React 桥接 ---------- */

@@ -10,17 +10,17 @@
  * 这一层只认 HTTP：SQL 全在服务端（server/routes/data.js），浏览器手里没有
  * 数据库口令。行 ↔ 对象的映射留在这里，服务端复用同一份 map。
  *
- * 这一层同时是「本地 / 镜像库」的切换点：local 模式完全不碰网络。
  */
 import { apiGet, apiPost } from './client.js';
 import { getState, store } from '../store.js';
 import { emit } from '../bus.js';
 import { orgIdByName, userIdByName, profile } from '../org.js';
 
-export const DATASOURCE = { LOCAL: 'local', SERVER: 'server' };
-
-export const currentSource = () => getState().settings.datasource || DATASOURCE.LOCAL;
-export const isRemote = () => currentSource() === DATASOURCE.SERVER;
+/* 数据源不再可切换：工小策的记录系统就是工小数的库，没有第二个选项。
+   原来有个「本地（localStorage）」模式，它的存在理由是「断网也能演示」——
+   但那意味着客户与线索取自内置种子、写入不落库，演示的其实是另一个系统。
+   与其维护两套语义，不如只留一条真路径：连不上就明说连不上。 */
+export const isRemote = () => true;
 
 /* ============================================================
  * 行 ↔ 领域对象 的映射
@@ -232,12 +232,12 @@ const writeRows = (table, rows, mode) =>
   apiPost(`/api/db/rows/${table}`, { rows, mode: mode || 'upsert' });
 
 function push(table, rows, what, onFail) {
-  if (!isRemote() || !rows.length) return;
+  if (!rows.length) return;
   bg(writeRows(table, rows), what, onFail);
 }
 
 function append(table, rows, what, onFail) {
-  if (!isRemote() || !rows.length) return;
+  if (!rows.length) return;
   bg(writeRows(table, rows, 'insert'), what, onFail);
 }
 
@@ -256,7 +256,6 @@ export const pushEval = (e, f) => push('app_evals', [map.evalCase.toRow(e)], '�
  * 这是「从工小数（行内数据湖与用数平台）拿数据」的落点——不再读写死的剧本
  * ============================================================ */
 export async function claimSignal(sceneCode, customerId) {
-  if (!isRemote()) return null;
   // 挑选与标记已消费在服务端是一条语句，两个并发的场景执行不会领到同一条
   const sig = await apiPost('/api/db/signals/claim', { scene: sceneCode, customerId });
   if (!sig) return null;

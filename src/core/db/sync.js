@@ -9,14 +9,17 @@ import { getState, subscribeStore } from '../store.js';
 import { emit } from '../bus.js';
 import * as repo from './repo.js';
 
-/* 写回目标可替换：浏览器走 repo.js（HTTP 打到本机 API 服务），服务端在启动时用
+/* gate() 保留是因为服务端要在工作集载入之前挡住写回——那时内存里还没有数据，
+ * 推上去等于把空状态覆盖到库里。浏览器侧恒真。
+ *
+ * 写回目标可替换：浏览器走 repo.js（HTTP 打到本机 API 服务），服务端在启动时用
  * configureSync() 换成直连 Postgres 的写入器。上面那套脏行 diff 与防抖
  * 两边完全一样，只有"最后一步写到哪儿"不同，所以只把这一层抽出来。
  *
  * writer 需要实现的 8 个函数与 repo.js 同名同签名；gate() 返回 false 时
  * 整个同步静默跳过（浏览器在"本地"数据源下就是这个状态）。 */
 let writer = repo;
-let gate = repo.isRemote;
+let gate = () => true;
 
 export function configureSync({ writer: w, gate: g } = {}) {
   if (w) writer = w;
@@ -24,7 +27,6 @@ export function configureSync({ writer: w, gate: g } = {}) {
   shipped = null; // 换了目标就得重新算一遍谁没推过
 }
 
-const isRemote = () => gate();
 const pushOrders = (...a) => writer.pushOrders(...a);
 const pushRun = (...a) => writer.pushRun(...a);
 const pushMessage = (...a) => writer.pushMessage(...a);
@@ -71,7 +73,7 @@ const auditKey = (a) => `${a.time}|${a.who}|${a.action}|${a.detail}`;
 const hitKey = (h) => `${h.time}|${h.rule}|${h.scene}|${h.detail}`;
 
 function flush() {
-  if (!isRemote()) return;
+  if (!gate()) return;
   if (!shipped) markAllShipped();
   const st = getState();
 
@@ -158,7 +160,7 @@ function flush() {
 }
 
 function schedule() {
-  if (!isRemote()) return;
+  if (!gate()) return;
   pending = true;
   clearTimeout(timer);
   timer = setTimeout(flush, DEBOUNCE);
