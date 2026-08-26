@@ -955,3 +955,90 @@ kbd {
   font-size: 12.5px; font-weight: 600; color: var(--ink-2);
   margin-bottom: 8px;
 }
+
+/* ---------- 智能体行为轨迹 ----------
+   甘特图回答「哪一步花了多久」，这里回答「模型在想什么、为什么调这个工具」。
+   现在系统里唯一的智能体，价值全在后一个问题上。 */
+.agent-activity { display: flex; flex-direction: column; gap: 14px; }
+
+.aa-card {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  background: var(--surface-1);
+  padding: 14px 16px 12px;
+}
+.aa-card.aa-sub { border-left-color: var(--series-3); background: var(--surface-2); }
+
+.aa-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.aa-badge {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+  padding: 1px 7px; border-radius: 3px;
+  background: var(--brand); color: #fff;
+}
+.aa-card.aa-sub .aa-badge { background: var(--series-3); }
+.aa-title { font-weight: 650; font-size: 14.5px; }
+.aa-meta { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.aa-whitelist { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 9px 0 2px; }
+.aa-wl-label {
+  font-size: 10.5px; color: var(--ink-3); letter-spacing: .06em;
+  border-bottom: 1px dotted var(--ink-3); cursor: help; margin-right: 3px;
+}
+.aa-wl {
+  font-size: 10.5px; padding: 1px 6px; border-radius: 3px;
+  background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line);
+}
+.aa-note { font-size: 12px; color: var(--ink-3); margin-top: 8px; }
+
+.aa-round { display: grid; grid-template-columns: 62px 1fr; gap: 12px; margin-top: 10px; }
+.aa-round-n {
+  font-size: 11px; font-weight: 650; color: var(--ink-3);
+  padding-top: 3px; text-align: right; font-variant-numeric: tabular-nums;
+}
+.aa-round-body {
+  display: flex; flex-direction: column; gap: 8px;
+  border-left: 1px solid var(--line); padding-left: 14px;
+}
+.aa-final .aa-round-body { border-left-style: dashed; }
+
+.aa-tool { display: flex; gap: 9px; align-items: flex-start; position: relative; }
+.aa-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--series-2);
+  margin: 6px 0 0 -18px; flex: none; box-shadow: 0 0 0 3px var(--surface-1);
+}
+.aa-card.aa-sub .aa-dot { box-shadow: 0 0 0 3px var(--surface-2); }
+.aa-dot-final { background: var(--brand); }
+.aa-tool-body { min-width: 0; flex: 1; }
+.aa-tool-name { font-size: 13px; font-weight: 600; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.aa-ms { font-size: 10.5px; color: var(--ink-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* 取数理由是模型自己写的——这一行是「它为什么这么做」的唯一证据，别弱化 */
+.aa-tool-why { font-size: 12.5px; color: var(--ink-2); line-height: 1.6; margin-top: 1px; }
+.aa-tool-ret {
+  font-size: 12px; color: var(--ink-3); line-height: 1.6; margin-top: 3px;
+  padding-left: 9px; border-left: 2px solid var(--line);
+}
+.aa-denied { color: var(--status-serious); }
+.aa-denied .aa-tool-name, .aa-denied .aa-tool-why { color: var(--status-serious); }
+
+.aa-verify {
+  margin-top: 6px; font-size: 12px; padding: 4px 9px; border-radius: 5px;
+  background: color-mix(in srgb, var(--status-good) 12%, transparent);
+  color: var(--ink-2); display: inline-block;
+}
+.aa-verify.bad {
+  background: color-mix(in srgb, var(--status-warning) 18%, transparent);
+  color: var(--ink-1); font-weight: 550;
+}
+
+@media (max-width: 640px) {
+  .aa-round { grid-template-columns: 1fr; gap: 4px; }
+  .aa-round-n { text-align: left; }
+}
+
+/* span 属性：原来是 `k=v · k=v` 拼成一行，而值里本身就含 ·，断句有歧义 */
+.span-attrs { display: flex; flex-wrap: wrap; gap: 5px; margin: -1px 0 8px 220px; }
+.span-attr { display: inline-flex; align-items: stretch; font-size: 11px; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); }
+.span-attr-k { padding: 1px 5px; background: var(--surface-2); color: var(--ink-3); }
+.span-attr-v { padding: 1px 6px; color: var(--ink-2); max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .span-attrs { margin-left: 0; } }

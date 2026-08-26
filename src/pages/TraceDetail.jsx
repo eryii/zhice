@@ -7,6 +7,7 @@ import { useStore, store } from '../core/store.js';
 import { GUARDRAIL_RULES } from '../core/seed.js';
 import { fmtTime, fmtDur } from '../core/format.js';
 import { PageHeader, StatusTag, EngineTag, EmptyState } from '../components/Common.jsx';
+import { AgentActivity } from '../components/AgentActivity.jsx';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
 import { ActionIcon } from '../icons.jsx';
 
@@ -32,7 +33,8 @@ export default function TraceDetail() {
   const state = useStore();
   const nav = useNavigate();
   const { enabled, dur } = useMotionPrefs();
-  const [tab, setTab] = useState('all');
+  // 默认落在智能体行为：甘特图讲耗时，这一页现在最该先回答的是「模型在干什么」
+  const [tab, setTab] = useState('act');
 
   const r = store.run(id);
   if (!r) {
@@ -54,8 +56,12 @@ export default function TraceDetail() {
   const renderGantt = (list) => (
     <div>
       {list.map((s, i) => {
-        const start = (s.start / total) * 100;
-        const width = (Math.max((s.end || s.start + 30) - s.start, 20) / total) * 100;
+        /* 平方根刻度：真跑一次 model.invoke 是 62 秒、工具是 11 毫秒，
+           线性刻度下所有工具都被压成一根竖线，整张图读不出任何东西。
+           开方后量级差异被压缩，短 span 仍可见、长 span 仍然明显最长。 */
+        const scale = (v) => Math.sqrt(Math.max(v, 0) / total) * 100;
+        const start = scale(s.start);
+        const width = Math.max(scale((s.end || s.start + 30) - s.start), 1.2);
         const attrs = Object.entries(s.attrs || {});
         return (
           <div key={s.spanId}>
@@ -86,12 +92,17 @@ export default function TraceDetail() {
                 {(s.end || 0) - s.start}ms {s.status !== 'ok' && <ActionIcon name="warn" style={{ color: 'var(--status-serious)' }} />}
               </div>
             </div>
-            {tab !== 'all' && attrs.length > 0 && (
-              <div style={{ margin: '-1px 0 8px 220px', fontSize: 11.5, color: 'var(--ink-3)' }}>
-                {attrs.map(([k, v]) => `${k}=${v}`).join(' · ')}
+            {attrs.length > 0 && (
+              <div className="span-attrs">
+                {attrs.map(([k, v]) => (
+                  <span key={k} className="span-attr">
+                    <span className="span-attr-k">{k}</span>
+                    <span className="span-attr-v">{String(v)}</span>
+                  </span>
+                ))}
               </div>
             )}
-            {tab !== 'all' && (s.events || []).map((e, ei) => (
+            {(s.events || []).map((e, ei) => (
               <div key={ei} style={{ margin: '0 0 6px 220px', fontSize: 11, color: 'var(--status-serious)' }}>
                 <ActionIcon name="event" /> {e.name}：{String(e.payload || '')}
               </div>
@@ -111,6 +122,8 @@ export default function TraceDetail() {
         action={<Button size="small" type="primary" onClick={() => nav(`/scene/${r.scene}`)}>去场景配置跑一次</Button>}
       />
     );
+  } else if (tab === 'act') {
+    body = <AgentActivity run={r} />;
   } else if (tab === 'guardrail') {
     body = hits.length ? (
       <Table
@@ -153,7 +166,16 @@ export default function TraceDetail() {
       </>
     );
   } else {
-    const list = spans.filter((s) => tab === 'all' || s.kind === tab);
+    /* 按类型过滤时把祖先一并带出来。工具与模型调用现在是研判智能体的子 span，
+       只按 kind 过滤会把父子关系切断——「智能体」标签看不到它调了什么工具，
+       「工具调用」标签看不到是谁调的，而那层父子关系恰恰是现在最该看的。 */
+    const byId = new Map(spans.map((x) => [x.spanId, x]));
+    const keep = new Set();
+    spans.filter((x) => x.kind === tab).forEach((x) => {
+      keep.add(x.spanId);
+      for (let p = x.parentSpanId; p && byId.has(p); p = byId.get(p).parentSpanId) keep.add(p);
+    });
+    const list = tab === 'all' ? spans : spans.filter((x) => keep.has(x.spanId));
     body = list.length ? renderGantt(list) : <EmptyState text="本次推送没有这类节点" />;
   }
 
@@ -196,6 +218,7 @@ export default function TraceDetail() {
           activeKey={tab}
           onChange={setTab}
           items={[
+            { key: 'act', label: '智能体行为' },
             { key: 'all', label: `全部节点（${spans.length}）` },
             { key: 'step', label: '步骤' },
             { key: 'agent', label: '智能体' },
@@ -207,7 +230,7 @@ export default function TraceDetail() {
         />
         {body}
 
-        {spans.length > 0 && !['guardrail', 'out'].includes(tab) && (
+        {spans.length > 0 && !['guardrail', 'out', 'act'].includes(tab) && (
           <div className="viz-legend" style={{ marginTop: 12 }}>
             {Object.entries(KIND_NAME).filter(([k]) => k !== 'pipeline').map(([k, n]) => (
               <span key={k}>
