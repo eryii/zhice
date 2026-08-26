@@ -243,15 +243,16 @@ function FlowTab({ scene, skill, editable = true }) {
         editable={editable}
         running={running}
         renderNodeExtra={(node) => {
-          if (node.type === 'analyze') {
+          // 取数与分析合并之后，Skill、评测、特征血缘都挂在研判这一个节点下
+          if (node.type === 'assess') {
             return (
               <>
                 <SkillPanel scene={scene} skill={skill} editable={editable} />
                 <EvalTab scene={scene} skill={skill} />
+                <FeaturePanel scene={scene} />
               </>
             );
           }
-          if (node.type === 'collect') return <FeaturePanel scene={scene} />;
           return null;
         }}
       />

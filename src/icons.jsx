@@ -46,9 +46,7 @@ export const PAGE_ICONS = {
 /* 六个智能体 */
 export const AGENT_ICONS = {
   filter: FilterOutlined,
-  collect: DatabaseOutlined,
-  analyze: BulbOutlined,
-  advise: AimOutlined,
+  assess: BulbOutlined,   // 研判：取数 + 分析 + 建议，唯一的智能体节点
   review: AuditOutlined,
   dispatch: SendOutlined,
 };

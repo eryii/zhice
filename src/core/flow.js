@@ -17,19 +17,15 @@ export const NODE_TYPES = {
     role: '扫描信号、去重合并、初判紧急度',
     singleton: true, pinned: 'head', removable: false,
   },
-  collect: {
-    type: 'collect', name: '取数员', kind: 'step',
-    role: '查图谱、调工具补上下文',
-    singleton: false, removable: true,
-  },
-  analyze: {
-    type: 'analyze', name: '分析员', kind: 'step',
-    role: '结构化分析：结论/要点/依据/置信度',
-    singleton: false, removable: true,
-  },
-  advise: {
-    type: 'advise', name: '建议员', kind: 'step',
-    role: '匹配产品、处置动作、生成话术',
+  /* 取数、分析、建议合并成一个节点，因为它们本来就该是一件事：
+     ReAct 是「思考 → 取数 → 观察 → 再思考」，推理正是驱动下一次取数的东西。
+     切成三个节点等于按工种拆、顺序执行、共享全部上下文——这是 Anthropic 明确
+     点名的 problem-centric decomposition 反模式，交接处只会丢信息。
+     合并之后它是全系统唯一的 kind: 'agent'。
+     singleton 保持 false：多个实例即交叉复核，结论分歧时下调置信度。 */
+  assess: {
+    type: 'assess', name: '研判', kind: 'agent',
+    role: '自主取数、结构化分析、给出处置建议',
     singleton: false, removable: true,
   },
   review: {
@@ -58,6 +54,35 @@ export const CONTROL_TYPES = Object.values(NODE_TYPES).filter((t) => t.kind === 
 let seq = 0;
 export const newNid = (type) => `${type}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
+/* 老数据兼容：squad 里的 collect / analyze / advise 折叠成一个 assess。
+   折叠而不是逐个映射——否则 ['collect','analyze','advise'] 会变成三个研判节点。 */
+const LEGACY_ASSESS = new Set(['collect', 'analyze', 'advise']);
+
+export function foldLegacy(types) {
+  const out = [];
+  types.forEach((t) => {
+    const v = LEGACY_ASSESS.has(t) ? 'assess' : t;
+    if (v === 'assess' && out[out.length - 1] === 'assess') return;
+    out.push(v);
+  });
+  return out;
+}
+
+/** 把已存的 flow 节点列表就地折叠（store 载入时迁移用） */
+export function foldLegacyFlow(flow) {
+  const out = [];
+  flow.forEach((n) => {
+    if (!LEGACY_ASSESS.has(n.type)) { out.push(n); return; }
+    if (out[out.length - 1]?.type === 'assess') {
+      // 合并配置：三个老节点各自的配置项并到同一个 assess 上
+      out[out.length - 1].config = { ...(out[out.length - 1].config || {}), ...(n.config || {}) };
+      return;
+    }
+    out.push({ ...n, type: 'assess', nid: n.nid.replace(/^(collect|analyze|advise)/, 'assess') });
+  });
+  return out;
+}
+
 /**
  * 把场景归一化成节点列表。
  * 老数据只有 squad + intervention，这里向后兼容地转换一次。
@@ -65,7 +90,9 @@ export const newNid = (type) => `${type}-${Date.now().toString(36)}-${(seq++).to
 export function normalizeFlow(scene) {
   if (Array.isArray(scene.flow) && scene.flow.length) return scene.flow;
 
-  const squad = scene.squad || ['filter', 'dispatch'];
+  // 老数据的 squad 里是 collect / analyze / advise 三项，折叠成一个 assess；
+  // 连续重复的只留一个，否则一条流水线会冒出三个研判节点
+  const squad = foldLegacy(scene.squad || ['filter', 'dispatch']);
   const flow = [];
   // nid 必须是确定性的：界面与引擎各自调用一次 normalizeFlow，
   // 若用时间戳生成 id，两边算出的节点 id 对不上，运行时节点就永远不会点亮。
@@ -123,18 +150,11 @@ export function validateFlow(flow) {
     errors.push('审查员必须排在分发员之前，否则将在未经合规检查的情况下触达');
   }
 
-  const firstCollect = idxOf('collect');
-  const firstAnalyze = idxOf('analyze');
-  if (firstAnalyze > -1 && (firstCollect === -1 || firstCollect > firstAnalyze)) {
-    errors.push('分析员之前需要有取数员提供上下文');
-  }
+  // 取数与分析之间的先后不再需要校验——它们在同一个 agent 里，
+  // 由 ReAct 循环自己决定取几轮，不是两个节点的排序问题
+  if (idxOf('assess') === -1) warnings.push('流水线里没有研判节点，将直接按原始信号建单');
 
-  const firstAdvise = idxOf('advise');
-  if (firstAdvise > -1 && (firstAnalyze === -1 || firstAnalyze > firstAdvise)) {
-    warnings.push('建议员之前没有分析员，建议将基于原始信号生成');
-  }
-
-  if (countOf('analyze') > 1) warnings.push('存在多个分析员，后续节点将执行交叉复核并在结论分歧时下调置信度');
+  if (countOf('assess') > 1) warnings.push('存在多个研判节点，后续节点将执行交叉复核并在结论分歧时下调置信度');
   if (countOf('confirm') > 0 && idxOf('confirm') < idxOf('review')) {
     warnings.push('人工确认点排在审查员之前，确认时看到的是未经合规改写的初稿');
   }
@@ -182,23 +202,19 @@ export const NODE_CONFIG = {
       hint: '同源信号在窗口内只处理一次',
     },
   },
-  collect: {
+  assess: {
     tools: {
       label: '取数工具', type: 'tools', def: null,
-      hint: '不选则按场景条线取默认工具集',
+      hint: '不选则按场景条线取默认工具集。这是**授权白名单**，不是必调列表',
     },
     fedTools: {
       label: '隐私计算取数', type: 'fedTools', def: [],
       hint: '联邦参与方之间不交换明细，只返回分箱结果；勾选后进入上下文的是档位而非原值',
     },
-  },
-  analyze: {
     requireEvidence: {
       label: '要点必须携带依据', type: 'switch', def: true,
       hint: '关闭后审查员不再因缺少 evidence 下调置信度',
     },
-  },
-  advise: {
     maxActions: {
       label: '行动项上限', type: 'number', def: 3, min: 1, max: 8,
       hint: '超出部分截断，避免工单动作过多难以执行',

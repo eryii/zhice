@@ -12,6 +12,7 @@ import * as SEED from './seed.js';
 import { emit, uid } from './bus.js';
 import { visible, profile, sceneOwner } from './org.js';
 import { kv } from './env.js';
+import { foldLegacy, foldLegacyFlow } from './flow.js';
 
 const KEY = 'zhice-state-v4';
 
@@ -224,6 +225,16 @@ function load() {
       // 迁移：数据源从「浏览器直连 Supabase」改成「本机 API 服务 + 本地镜像库」，
       // 枚举值随之改名。不改的话 isRemote() 恒假——界面显示已接入，却一行也不写库。
       if (state.settings.datasource === 'supabase') state.settings.datasource = 'server';
+      // 迁移：取数员/分析员/建议员合并成研判（assess）。老缓存里的 flow 与 squad
+      // 还带着三个旧节点类型，不折叠的话画布会渲染出不存在的节点、引擎也匹配不上分支。
+      (state.scenes || []).forEach((sc) => {
+        if (Array.isArray(sc.flow) && sc.flow.length) sc.flow = foldLegacyFlow(sc.flow);
+        if (Array.isArray(sc.squad) && sc.squad.length) sc.squad = foldLegacy(sc.squad);
+        if (sc.intervention && sc.intervention.advise) {
+          sc.intervention = { ...sc.intervention, assess: sc.intervention.advise };
+          delete sc.intervention.advise;
+        }
+      });
       // 迁移：早期版本的等级词表误用「蓝」，与实际的「绿」对不上，
       // 会让所有绿色信号在筛选员处被静默丢弃。这里就地纠正。
       (state.scenes || []).forEach((sc) => (sc.flow || []).forEach((n) => {

@@ -334,7 +334,13 @@ export async function run(sceneCode, opts = {}) {
       s.events.push({ time: Date.now() - t0, name: 'signal.picked', payload: script.title });
     }
 
-    if (agentId === 'collect') {
+    /* ---------- 研判：全系统唯一的智能体节点 ----------
+     * 取数、分析、建议原本是三个节点，现在是一段。理由见 flow.js 的 assess 注释：
+     * 推理正是驱动下一次取数的东西，切开就是按工种拆的反模式。
+     * 目前取数仍是「按配置遍历固定工具集」——S5 会把它换成模型自主决定调什么、
+     * 调几轮的 ReAct 循环，届时下面这个 for 会变成 while + tool_calls。 */
+    if (agentId === 'assess') {
+      /* ── ① 取数 ── */
       const tools = cfg(node, 'tools') || defaultTools(scene);
       const fedTools = cfg(node, 'fedTools') || [];
       for (const tname of [...tools, ...fedTools]) {
@@ -377,9 +383,8 @@ export async function run(sceneCode, opts = {}) {
         联邦取数: fedTools.length || '未接入',
         上下文包: '客户画像 + 敞口 + 关系 + 知识片段' + (fedTools.length ? ' + 联邦分箱' : ''),
       };
-    }
 
-    if (agentId === 'analyze') {
+      /* ── ② 分析 ── */
       const realMode = getState().settings.ports.model === 'real';
       const ms = span(`model.invoke · ${realMode ? getLLMConfig().model : 'claude-fable-5(mock)'}`, 'model', s.spanId);
       // 真实模式下调用本身就要耗时，不再叠加模拟延迟
@@ -402,7 +407,7 @@ export async function run(sceneCode, opts = {}) {
         };
       }
       const res = await invokeModel({
-        agent: 'analyze', scene, skillVer, customer, script, simulate: script.simulate,
+        agent: 'assess', scene, skillVer, customer, script, simulate: script.simulate,
         skillPrompt: sk?.prompt,
         skillRefs: refs,
         lead: signalFromLake && signalFromLake.model ? signalFromLake : null,
@@ -463,13 +468,17 @@ export async function run(sceneCode, opts = {}) {
         置信度: analysis.confidence,
         要点数: analysis.points.length,
       };
-    }
 
-    if (agentId === 'advise') {
+      /* ── ③ 建议 ── */
       advice = buildAdvice(scene, customer, analysis, script);
       const cap = cfg(node, 'maxActions');
       if (advice.actions.length > cap) advice.actions = advice.actions.slice(0, cap);
-      s.attrs = { 行动项: advice.actions.length, 匹配产品: (advice.products || []).join('、') || '—' };
+      // 三段共用同一个 span，attrs 必须累加——直接赋值会把取数与分析的属性抹掉
+      s.attrs = {
+        ...s.attrs,
+        行动项: advice.actions.length,
+        匹配产品: (advice.products || []).join('、') || '—',
+      };
     }
 
     if (agentId === 'review') {
@@ -480,7 +489,7 @@ export async function run(sceneCode, opts = {}) {
         banned: cfg(node, 'banned'),
         confidenceGate: cfg(node, 'confidenceGate'),
         maskPII: cfg(node, 'maskPII'),
-        requireEvidence: flow.some((n) => n.type === 'analyze' && cfg(n, 'requireEvidence')),
+        requireEvidence: flow.some((n) => n.type === 'assess' && cfg(n, 'requireEvidence')),
       });
       runRec.guardrails = guard.hits.length;
       s.attrs = { 命中: `${guard.hits.length} 条`, 结论: guard.verdict, 人工复核: guard.humanReview ? '是' : '否' };
@@ -657,7 +666,7 @@ export async function preview(sceneCode, skillVersion, scenarioKey, promptOverri
   if (getState().settings.ports.model === 'real') {
     const skill = store.skillByScene(sceneCode);
     const res = await invokeModel({
-      agent: 'analyze', scene, customer, script, skillVer: skillVersion,
+      agent: 'assess', scene, customer, script, skillVer: skillVersion,
       skillPrompt: promptOverride
         || (skill?.versions || []).find((v) => v.version === skillVersion)?.prompt,
     });

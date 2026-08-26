@@ -219,7 +219,7 @@ export function FlowEditor({ flow, statuses = {}, onChange, editable = true, run
                 transition={st === 'running'
                   ? { duration: 1.3, repeat: Infinity, ease: 'easeInOut' }
                   : { duration: dur(0.25) }}
-                onClick={() => editable && !running && (hasConfig(node.type) || node.type === 'analyze') && setSelNid(selNid === node.nid ? null : node.nid)}
+                onClick={() => editable && !running && (hasConfig(node.type) || node.type === 'assess') && setSelNid(selNid === node.nid ? null : node.nid)}
                 style={{ cursor: editable && !running ? 'pointer' : 'default' }}
               >
                 {editable && !running && (
