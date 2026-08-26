@@ -9,7 +9,7 @@
 import * as SEED from './seed.js';
 import { getState, store } from './store.js';
 import { emit } from './bus.js';
-import { maskPhone, maskId } from './format.js';
+import { checkCompliance } from './compliance.js';
 import { invokeModel, graphQuery, deliver, fedCompute, buildAnalysis } from './ports.js';
 import { claimSignal, isRemote } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
@@ -17,7 +17,6 @@ import { getLLMConfig } from './llm.js';
 import { routeAssignee, escalationChain, profile } from './org.js';
 
 const st = () => getState();
-const BANNED = ['必然违约', '肯定坏账', '保证收益', '稳赚', '必涨'];
 const AGENT_NAMES = {};
 SEED.AGENTS.forEach((a) => { AGENT_NAMES[a.id] = a.name; });
 
@@ -119,70 +118,6 @@ function buildAdvice(scene, customer, analysis, script) {
     successProb: null,
     estValue: null,
   };
-}
-
-/* ---------- 审查员：合规检查（独立强制环节） ---------- */
-function runGuardrails(scene, analysis, advice, script, spanEvents, opt = {}) {
-  const banned = opt.banned || BANNED;
-  const gate = opt.confidenceGate ?? 0.6;
-  const hits = [];
-  const now = Date.now();
-  const record = (rule, detail, action) => {
-    const hit = { time: now, rule, scene: scene.code, detail, action };
-    hits.push(hit);
-    st().guardrailHits.unshift(hit);
-    spanEvents.push({ time: Date.now(), name: `guardrail.${rule}`, payload: detail });
-  };
-
-  // 1) 敏感信息脱敏
-  const raw = `${script.detail || ''} ${analysis.conclusion}`;
-  const phone = opt.maskPII === false ? null : raw.match(/1[3-9]\d{9}/);
-  const idno = opt.maskPII === false ? null : raw.match(/\d{17}[\dX]/);
-  if (phone || idno) {
-    if (phone) script.detail = script.detail.replace(phone[0], maskPhone(phone[0]));
-    if (idno) script.detail = script.detail.replace(idno[0], maskId(idno[0]));
-    record(
-      'mask',
-      `命中敏感信息（${phone ? '手机号' : ''}${phone && idno ? '、' : ''}${idno ? '证件号' : ''}），已自动改写：${phone ? maskPhone(phone[0]) : ''} ${idno ? maskId(idno[0]) : ''}`,
-      '自动改写',
-    );
-  }
-
-  // 2) 禁用话术 → 打回重生成
-  let regenerated = false;
-  banned.forEach((p) => {
-    if (analysis.conclusion.includes(p) || analysis.points.some((x) => x.text.includes(p))) {
-      const before = analysis.conclusion;
-      analysis.conclusion = analysis.conclusion
-        .replace(/后续必然违约，建议立即压退/g, '存在较高违约风险，建议审慎评估后有序压退')
-        .replace(new RegExp(p, 'g'), '存在较高风险');
-      analysis.points.forEach((x) => { x.text = x.text.replace(new RegExp(p, 'g'), '存在较高风险'); });
-      record('banned', `命中禁用话术「${p}」，已打回重生成（第 1 次）。改写前：${before.slice(0, 40)}…`, '打回重生成');
-      regenerated = true;
-    }
-  });
-
-  // 3) 依据可溯
-  const missing = opt.requireEvidence === false ? 0 : analysis.points.filter((p) => !p.evidence).length;
-  if (missing > 0) {
-    analysis.confidence = Math.min(analysis.confidence, 0.58);
-    record('evidence', `${missing} 个要点缺少 evidence 引用（Skill v${analysis.skillVersion}），标记低置信`, '标低置信 + 人工复核');
-  }
-
-  // 4) 置信度门禁
-  let humanReview = false;
-  if (analysis.confidence < gate) {
-    humanReview = true;
-    record('confidence', `置信度 ${analysis.confidence.toFixed(2)} < ${gate}，转人工复核队列`, '转人工复核');
-  }
-
-  // 5) 高风险人工确认
-  if (['红', '橙'].includes(script.level) && scene.engine === 'rk') {
-    humanReview = true;
-    record('humanreview', `风险等级 ${script.level}，按门禁要求主管确认后触达（演示环境自动视为已确认）`, '主管确认');
-  }
-
-  return { hits, humanReview, regenerated, verdict: humanReview ? '放行（附人工复核标记）' : '放行' };
 }
 
 /* ---------- 主流程 ---------- */
@@ -484,7 +419,8 @@ export async function run(sceneCode, opts = {}) {
       if (!analysis) {
         analysis = { conclusion: script.title, riskLevel: script.level, confidence: 0.9, points: [], skillVersion: skillVer };
       }
-      guard = runGuardrails(scene, analysis, advice, script, s.events, {
+      // 强制调用，没有开关也没有条件——agent 绕不过合规是架构保证，不是约定
+      guard = checkCompliance(scene, analysis, advice, script, s.events, {
         banned: cfg(node, 'banned'),
         confidenceGate: cfg(node, 'confidenceGate'),
         maskPII: cfg(node, 'maskPII'),
@@ -713,4 +649,3 @@ export function checkEscalation() {
   return n;
 }
 
-export { BANNED };
