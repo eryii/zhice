@@ -118,7 +118,7 @@ export default function Lake() {
 
           /* 3. 特征工程：跨表 join、时间窗聚合、结构占比 */
           prog('特征工程');
-          const featureRows = buildFeatures(lake.customers, facts, { now, labels: facts.labels });
+          const featureRows = buildFeatures(lake.customers, facts, { now, labels: facts.labels, relations: lake.relations });
 
           /* 4. 模型打分：评分卡 / 异常检测 / 图传导 */
           prog('模型打分');

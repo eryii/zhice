@@ -237,7 +237,7 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
 
   /* ---- 2. 特征重算 + 模型打分 ---- */
   const facts = await loadFacts();
-  const featureRows = buildFeatures(customers, facts, { now, labels: {} });
+  const featureRows = buildFeatures(customers, facts, { now, labels: {}, relations });
   await writeRows('lake_features', featureRows.map((f) => ({
     customer_id: f.customer_id, as_of: f.as_of,
     features: f.features, sources: f.sources, label_bad: f.label_bad,

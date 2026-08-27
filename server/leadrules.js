@@ -9,7 +9,9 @@
  * 这跟 server/db/tables.js 是同一条纪律：表名可以是请求参数，标识符不能。
  */
 import { query } from './db/pg.js';
-import { RULE_SOURCES, OPS, OP_LABEL, LEVEL_SCORE, validateRule } from '../src/core/lake/leadRules.js';
+import { queryEvents } from './datasvc.js';
+import { writeRows } from './db/write.js';
+import { RULE_SOURCES, OP_LABEL, LEVEL_SCORE, validateRule } from '../src/core/lake/leadRules.js';
 
 /**
  * 跑一条规则，把命中的行写成线索。
@@ -23,67 +25,51 @@ export async function runRule(sceneCode, rule) {
   const check = validateRule(rule);
   if (!check.ok) throw new Error(`规则不合法：${check.errors.join('；')}`);
 
+  /* 判定与写线索在这一层（工小策），取数走用数平台的只读接口——
+     不再直连 lake_news 这类 raw 表。「只有用数平台读 raw 表」因此重新成立。 */
+  const hits = await queryEvents(rule);
+  if (!hits.length) return 0;
+
+  const level = rule.level;
+  const score = Number.isFinite(Number(rule.score)) ? Number(rule.score) : LEVEL_SCORE[level];
   const src = RULE_SOURCES[rule.table];
-  const score = Number.isFinite(Number(rule.score)) ? Number(rule.score) : LEVEL_SCORE[rule.level];
-  const params = [sceneCode, String(rule.windowDays), rule.level, score];
-  const conds = rule.where.map((c) => {
-    params.push(c.value);   // 占位符从 $5 起——前四个是场景、窗口、等级、分值
-    // 字段名来自白名单校验过的 key，比较符来自固定映射，值是占位符
-    return `x.${c.field} ${OPS[c.op]} $${params.length}`;
-  });
-  if (rule.requireExposure) conds.push('c.used > 0');
 
-  const detail = detailExpr(rule, src);
+  /* 同一客户在本场景已有未消费线索时不再产出——池子只涨不消是既有的毛病。
+     这一步以前写在 SQL 的 not exists 里，但那个子查询看的是语句开始时的快照，
+     同客户多行会一起通过；取数改成两步之后，反而可以先查一次已占用的客户。 */
+  const busy = new Set((await query(
+    'select customer_id from lake_signals where scene_code = $1 and consumed = false',
+    [sceneCode],
+  )).map((r) => r.customer_id));
 
-  const rows = await query(
-    /* distinct on 是必须的：not exists 那个子查询在单条 INSERT 里看到的是语句
-       开始时的快照，同一客户命中多行时会一起通过——一户三条负面舆情就出三条
-       线索。取每户最新的一条，其余的下一轮（那一条被领走之后）再说。
+  const rows = hits
+    .filter((h) => !busy.has(h.customer_id))
+    .map((h) => ({
+      id: `EVT-${sceneCode}-${h.row_id}`,
+      source: 'event',
+      scene_code: sceneCode,
+      customer_id: h.customer_id,
+      level,
+      score,
+      // 舆情与工商司法的标题本来就带公司名，押品那种不带的才补前缀
+      title: String(h.title || '').includes(h.customer_name)
+        ? h.title : `${h.customer_name}：${h.title}`,
+      detail: rule.where
+        .map((c) => `${src.fields[c.field].label} ${OP_LABEL[c.op]} ${c.value}`
+          + `（实际 ${h[c.field] ?? '—'}）`)
+        .join('；'),
+      occurred_at: h.occurred_at,
+      consumed: false,
+      payload: { rule_table: rule.table, source_row: h.row_id },
+    }));
+  if (!rows.length) return 0;
 
-       标题不再拼客户名：舆情与工商司法的标题本来就带公司名，拼出来是
-       「东部恒工程有限公司：东部恒工程有限公司被曝产能闲置」。押品那种
-       不带名字的才补前缀。 */
-    `insert into lake_signals
-       (id, source, scene_code, customer_id, level, title, detail, occurred_at, consumed, score, payload)
-     select distinct on (x.customer_id)
-       'EVT-' || $1 || '-' || x.id,
-       'event',
-       $1,
-       x.customer_id,
-       $3,
-       case when position(c.name in x.${src.titleField}) > 0
-            then x.${src.titleField}
-            else c.name || '：' || x.${src.titleField} end,
-       ${detail},
-       x.${src.dateField},
-       false,
-       $4,
-       jsonb_build_object('rule_table', '${rule.table}', 'source_row', x.id)
-     from ${rule.table} x
-     join lake_customers c on c.id = x.customer_id
-     where x.${src.dateField} >= now() - ($2 || ' days')::interval
-       and ${conds.join(' and ')}
-       and not exists (
-         select 1 from lake_signals s
-          where s.scene_code = $1 and s.customer_id = x.customer_id and s.consumed = false
-       )
-     order by x.customer_id, x.${src.dateField} desc, x.id desc
-     on conflict (id) do nothing
-     returning id`,
-    params,
-  );
+  // 同一天重跑不会灌两遍：id 由场景 + 源行主键拼出
+  await writeRows('lake_signals', rows, 'upsert');
   return rows.length;
 }
 
-/* detail 里把命中的条件原样写出来——工单上「为什么是它」要有出处，
-   事件型没有模型分与 reason code，那这句话就是它的全部依据。 */
-function detailExpr(rule, src) {
-  const parts = rule.where.map((c) => {
-    const f = src.fields[c.field];
-    return `'${f.label} ${OP_LABEL[c.op]} ${String(c.value).replace(/'/g, "''")}（实际 ' || coalesce(x.${c.field}::text, '—') || '）'`;
-  });
-  return parts.join(" || '；' || ");
-}
+
 
 /** 跑所有配了规则的场景。供日更作业与手动触发共用 */
 export async function runAllRules(scenes, log) {

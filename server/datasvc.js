@@ -10,6 +10,7 @@
  */
 import { query } from './db/pg.js';
 import { sellableTo } from '../src/core/lake/products.js';
+import { RULE_SOURCES, OPS, validateRule } from '../src/core/lake/leadRules.js';
 
 /* 湖表里的金额单位就是万元（schema 里每一列都标了「（万元）」），直接带单位输出。
    早先这里除了一次 1e4——按「元」理解的，于是 4000 万的授信显示成「0 万」，
@@ -165,6 +166,43 @@ const TOOL_IMPL = {
     };
   },
 };
+
+/* 事件查询：按条件返回命中的事件行。
+ *
+ * 与上面八个取数工具同性质——只读、走白名单、由用数平台执行。加它是为了补一个
+ * 缺口：事件规则的判定在工小策，但执行时直连了 lake_news 这类 raw 表，
+ * 绕过了「只有用数平台读 raw 表」这条约束。
+ *
+ * 为什么事件不能像别的判定那样改读特征：特征是聚合，而工单要引**那一条**
+ * 舆情的原文标题。聚合会把「哪一条」丢掉。所以它需要的是一个事件查询接口，
+ * 不是一个特征列。
+ *
+ * 每户只返回最新的一条——同一客户命中多行时出多条线索是没意义的，
+ * 消费方拿去也只会并成一张单。
+ */
+export async function queryEvents(rule) {
+  const check = validateRule(rule);
+  if (!check.ok) throw new Error(`规则不合法：${check.errors.join('；')}`);
+  const src = RULE_SOURCES[rule.table];
+  const params = [String(rule.windowDays)];
+  const conds = rule.where.map((c) => {
+    params.push(c.value);
+    return `x.${c.field} ${OPS[c.op]} $${params.length}`;
+  });
+  if (rule.requireExposure) conds.push('c.used > 0');
+  return query(
+    `select distinct on (x.customer_id)
+            x.id as row_id, x.customer_id, c.name as customer_name,
+            x.${src.titleField} as title, x.${src.dateField} as occurred_at,
+            ${rule.where.map((c) => `x.${c.field}`).join(', ')}
+       from ${rule.table} x
+       join lake_customers c on c.id = x.customer_id
+      where x.${src.dateField} >= now() - ($1 || ' days')::interval
+        and ${conds.join(' and ')}
+      order by x.customer_id, x.${src.dateField} desc, x.id desc`,
+    params,
+  );
+}
 
 export const DATA_TOOLS = Object.keys(TOOL_IMPL);
 

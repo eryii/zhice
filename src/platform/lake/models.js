@@ -144,88 +144,10 @@ export function anomalyDetect(series, opts = {}) {
   };
 }
 
-/* ============================================================
- * 三、图风险传导
- *
- * r = α·r₀ + (1-α)·Wᵀ·r ，迭代到收敛。
- * r₀ 是各主体自身风险分（来自评分卡），W 是按担保金额归一化的边权重。
- * 和 PageRank 同构，区别是重启向量不是均匀分布而是"谁本来就有风险"，
- * 所以算出来的是"风险沿担保链传导后，每家实际承受多少"。
- * ============================================================ */
+/* 三、图风险传导 —— 算子已挪到 core/lake/graph.js（特征工程也要用它）。
+   这里再导出一次，既有调用方不受影响。 */
+export { riskDiffusion } from '../../core/lake/graph.js';
 
-/**
- * @param {string[]} nodes
- * @param {Array<{a,b,weight}>} edges 无向（担保互保按双向算）
- * @param {object} seed  { customerId: 自身风险分 0~1 }
- * @param {object} opts  { alpha, iters, tol }
- */
-export function riskDiffusion(nodes, edges, seed, opts = {}) {
-  const { alpha = 0.35, iters = 50, tol = 1e-6 } = opts;
-  const idx = new Map(nodes.map((n, i) => [n, i]));
-  const n = nodes.length;
-  if (!n) return { rank: {}, iterations: 0, paths: [] };
-
-  // 出度归一化的邻接（无向图两个方向都建）
-  const adj = Array.from({ length: n }, () => []);
-  edges.forEach((e) => {
-    const i = idx.get(e.a);
-    const j = idx.get(e.b);
-    if (i == null || j == null) return;
-    const w = e.weight || 1;
-    adj[i].push([j, w]);
-    adj[j].push([i, w]);
-  });
-  const outSum = adj.map((lst) => lst.reduce((s, [, w]) => s + w, 0) || 1);
-
-  const r0 = nodes.map((x) => seed[x] || 0);
-  const s = r0.reduce((a, b) => a + b, 0) || 1;
-  const restart = r0.map((v) => v / s);
-
-  let r = restart.slice();
-  let it = 0;
-  for (; it < iters; it++) {
-    const next = new Array(n).fill(0);
-    for (let i = 0; i < n; i++) {
-      if (r[i] === 0) continue;
-      adj[i].forEach(([j, w]) => { next[j] += ((1 - alpha) * r[i] * w) / outSum[i]; });
-    }
-    for (let i = 0; i < n; i++) next[i] += alpha * restart[i];
-    const diff = next.reduce((acc, v, i) => acc + Math.abs(v - r[i]), 0);
-    r = next;
-    if (diff < tol) { it++; break; }
-  }
-
-  const max = Math.max(...r, 1e-9);
-  const rank = {};
-  nodes.forEach((x, i) => { rank[x] = round(r[i] / max, 4); });
-
-  // 主要传导路径：从风险源出发按边权重贪心两跳，用来在工单里写"传导路径①②"
-  const seeds = Object.keys(seed).filter((k) => seed[k] > 0);
-  const paths = [];
-  seeds.forEach((sd) => {
-    const i = idx.get(sd);
-    if (i == null) return;
-    adj[i]
-      .slice()
-      .sort((x, y) => y[1] - x[1])
-      .slice(0, 3)
-      .forEach(([j, w]) => {
-        const mid = nodes[j];
-        const second = adj[j]
-          .filter(([k2]) => nodes[k2] !== sd)
-          .sort((x, y) => y[1] - x[1])[0];
-        paths.push({
-          from: sd,
-          via: mid,
-          to: second ? nodes[second[0]] : null,
-          weight: w,
-          transferred: rank[mid],
-        });
-      });
-  });
-
-  return { rank, iterations: it, paths: paths.sort((a, b) => b.transferred - a.transferred).slice(0, 4) };
-}
 
 /* ============================================================
  * 模型评估：KS 与 AUC
