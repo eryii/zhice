@@ -22,12 +22,12 @@ import { FlowEditor } from '../components/FlowEditor.jsx';
 import { canEditScene, sceneOwnerName } from '../core/org.js';
 import { normalizeFlow, setNodeConfig, NODE_TYPES } from '../core/flow.js';
 import { GroupedHBar } from '../components/Charts.jsx';
+import { runEval, DIMS } from '../core/evalrun.js';
 import { FEATURE_CATALOG } from '../core/lake/features.js';
 import { ALL_MODELS, MODEL_KIND_LABEL } from '../core/lake/modelConfig.js';
 import { PageIcon, ActionIcon } from '../icons.jsx';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
 
-const COMPLIANCE_DIMS = ['合规性', '依据可溯'];
 
 /** cron → 中文描述。只覆盖本项目用到的两种写法，覆盖不了就原样显示 */
 function cronText(cron) {
@@ -805,6 +805,7 @@ function EvalTab({ scene, skill }) {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState(null);
+  const [repeat, setRepeat] = useState(1);
   const [caseOpen, setCaseOpen] = useState(null);
   const [expectDraft, setExpectDraft] = useState('');
 
@@ -815,22 +816,34 @@ function EvalTab({ scene, skill }) {
   const b = skill.versions.find((v) => v.version === verB) || scored.find((v) => v.version !== a?.version);
   const cases = state.evals.filter((e) => e.skill === scene.code);
 
+  /* 真跑，不是 sleep 一遍再比 seed 里写死的分数。
+     两个版本跑的是同一条信号——peekSignal 不标 consumed，所以可以重放；
+     repeat 用来看方差，大模型不是确定性的，只跑一次的差值可能全是噪声。 */
   const runRegression = async () => {
     setRunning(true); setResult(null); setProgress(0);
-    const total = Math.max(cases.length, 3);
-    for (let i = 0; i < total; i++) {
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise((r) => setTimeout(r, 180));
-      setProgress(Math.round(((i + 1) / total) * 100));
+    try {
+      const half = (p) => Math.round(p / 2);
+      const ra = await runEval([scene.code], {
+        skillVersion: a.version, repeat,
+        onProgress: (p) => setProgress(half(p)),
+      });
+      const rb = await runEval([scene.code], {
+        skillVersion: b.version, repeat,
+        onProgress: (p) => setProgress(50 + half(p)),
+      });
+      const gateFail = DIMS.filter((d) => d.gate && (rb.summary[d.key] || 0) > 0);
+      setResult({ a: ra.summary, b: rb.summary, rowsB: rb.rows, gateFail });
+    } catch (e) {
+      message.error(`评测失败：${e.message}`);
+    } finally {
+      setRunning(false);
     }
-    const dims = Object.keys(a.score);
-    const total0 = (v) => Math.round(Object.values(v.score).reduce((x, y) => x + y, 0) / dims.length);
-    const regressed = dims.filter((d) => COMPLIANCE_DIMS.includes(d) && a.score[d] < b.score[d]);
-    setResult({
-      dims, totalA: total0(a), totalB: total0(b), regressed,
-      pass: total0(a) >= total0(b) && regressed.length === 0,
-    });
-    setRunning(false);
+  };
+
+  const fmtDim = (d, v) => {
+    if (v === null || v === undefined) return '—';
+    if (d.pct) return `${Math.round(v * 100)}%`;
+    return typeof v === 'number' ? Math.round(v * 100) / 100 : v;
   };
 
   return (
@@ -853,6 +866,8 @@ function EvalTab({ scene, skill }) {
                 style={{ width: 140 }}
                 options={scored.filter((v) => v.version !== a.version).map((v) => ({ value: v.version, label: `v${v.version}` }))}
               />
+              <span className="muted" style={{ fontSize: 12 }}>重复</span>
+              <InputNumber size="small" min={1} max={5} value={repeat} onChange={(v) => setRepeat(v || 1)} style={{ width: 62 }} />
               <Button type="primary" icon={<ActionIcon name="run" />} loading={running} onClick={runRegression}>
                 跑回归对比
               </Button>
@@ -868,28 +883,61 @@ function EvalTab({ scene, skill }) {
                   exit={{ opacity: 0 }}
                   transition={{ duration: dur(0.28) }}
                 >
-                  <Row gutter={12} style={{ marginBottom: 16 }}>
-                    <Col span={8}><Statistic title={`v${a.version} 总分`} value={result.totalA} suffix="/ 100" /></Col>
-                    <Col span={8}><Statistic title={`v${b.version} 总分`} value={result.totalB} suffix="/ 100" /></Col>
-                    <Col span={8}>
+                  <Row gutter={12} style={{ marginBottom: 14 }}>
+                    <Col span={6}><Statistic title="跑通 / 总数" value={`${result.b.ok} / ${result.b.n}`} /></Col>
+                    <Col span={6}><Statistic title="降级次数" value={result.b.degraded} /></Col>
+                    <Col span={6}><Statistic title="合规命中" value={result.b.guardrails} /></Col>
+                    <Col span={6}>
                       <Statistic
-                        title="差值"
-                        value={result.totalA - result.totalB}
-                        prefix={result.totalA >= result.totalB ? '▲' : '▼'}
-                        valueStyle={{ color: result.totalA >= result.totalB ? 'var(--status-good-text)' : 'var(--status-critical)' }}
+                        title="token 合计"
+                        value={(result.b.tokIn || 0) + (result.b.tokOut || 0)}
                       />
                     </Col>
                   </Row>
-                  <GroupedHBar
-                    rows={result.dims.map((d) => ({ label: d, a: a.score[d], b: b.score[d] }))}
-                    nameA={`v${a.version}（生效）`}
-                    nameB={`v${b.version}`}
+                  <Table
+                    size="small"
+                    pagination={false}
+                    rowKey="key"
+                    dataSource={DIMS.map((d) => ({ ...d, key: d.key, va: result.a[d.key], vb: result.b[d.key] }))}
+                    columns={[
+                      { title: '维度', dataIndex: 'label', width: 130 },
+                      {
+                        title: `v${a.version}（生效）`, width: 110,
+                        render: (_, d) => <span className="mono">{fmtDim(d, d.va)}</span>,
+                      },
+                      {
+                        title: `v${b.version}`, width: 110,
+                        render: (_, d) => <span className="mono">{fmtDim(d, d.vb)}</span>,
+                      },
+                      {
+                        title: '方向',
+                        render: (_, d) => {
+                          if (d.va === null || d.vb === null || d.better === 'flat') {
+                            return <span className="muted" style={{ fontSize: 12 }}>{d.better === 'flat' ? '不判方向' : '—'}</span>;
+                          }
+                          const diff = d.vb - d.va;
+                          if (Math.abs(diff) < 1e-9) return <span className="muted">持平</span>;
+                          const good = d.better === 'up' ? diff > 0 : diff < 0;
+                          return (
+                            <span style={{ color: good ? 'var(--status-good-text)' : 'var(--status-critical)' }}>
+                              {diff > 0 ? '▲' : '▼'} {fmtDim(d, Math.abs(diff))}
+                            </span>
+                          );
+                        },
+                      },
+                    ]}
                   />
                   <Alert
                     style={{ marginTop: 14 }}
-                    type={result.pass ? 'success' : 'error'}
+                    type={result.gateFail.length ? 'error' : 'success'}
                     showIcon
-                    message={result.pass ? '满足上线门禁' : '未通过上线门禁'}
+                    message={result.gateFail.length
+                      ? `未通过门禁：${result.gateFail.map((d) => d.label).join('、')}不为 0`
+                      : '通过门禁'}
+                    description={result.gateFail.length
+                      ? undefined
+                      : '注意：这里度量的是过程质量与成本，不含结论正确性——那需要人工标注，'
+                        + '来源是工单上的「有用 / 无用」反馈。'}
                   />
                 </motion.div>
               )}

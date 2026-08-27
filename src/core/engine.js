@@ -182,9 +182,13 @@ export async function run(sceneCode, opts = {}) {
      信号，跑出来的工单没有任何真实依据，演示的是一套自说自话的东西。
      现在领不到就明说领不到：不建工单、不写台账，让人回工小数补数据。 */
   const target = opts.fromLeads ? null : (opts.customerId || null);
+  /* dryRun：评测跑的是 peek 而不是 claim——不标 consumed，同一条信号可以
+     被不同配置反复跑，两次结果才有可比性。除此之外流水线一模一样：
+     研判、合规都真跑，只是末端不落工单、不触达、不写台账。 */
+  const dry = !!opts.dryRun;
   let script = null;
   try {
-    script = await claimSignal(sceneCode, target);
+    script = dry ? await peekSignal(sceneCode, target) : await claimSignal(sceneCode, target);
   } catch (e) {
     throw new Error(`从工小数取信号失败：${e.message}`);
   }
@@ -210,8 +214,8 @@ export async function run(sceneCode, opts = {}) {
     guardrails: 0, spans: [], scenario: 'lake',
     signalId: signalFromLake ? signalFromLake.id : null,
   };
-  st().runs.unshift(runRec);
-  emit('run:start', { runId, scene: sceneCode, flow });
+  if (!dry) st().runs.unshift(runRec);
+  emit('run:start', { runId, scene: sceneCode, flow, dry });
 
   const span = (name, kind, parent) => {
     const s = {
@@ -287,12 +291,14 @@ export async function run(sceneCode, opts = {}) {
         && x.time >= since);
       const isDupe = dupes.length > 0 && !!script.customer;
 
-      st().signals.unshift({
-        id: signalFromLake ? signalFromLake.id : store.nextSigId(),
-        scene: sceneCode, customerId: script.customer,
-        level: script.level, title: script.title, time: Date.now(),
-        status: isDupe ? 'merged' : 'picked',
-      });
+      if (!dry) {
+        st().signals.unshift({
+          id: signalFromLake ? signalFromLake.id : store.nextSigId(),
+          scene: sceneCode, customerId: script.customer,
+          level: script.level, title: script.title, time: Date.now(),
+          status: isDupe ? 'merged' : 'picked',
+        });
+      }
 
       s.attrs = {
         命中信号: runRec.counts.signals,
@@ -326,9 +332,12 @@ export async function run(sceneCode, opts = {}) {
         runRec.status = 'ok';
         runRec.durMs = Date.now() - t0;
         root.end = runRec.durMs;
-        store.save();
-        emit('run:done', { runId, order: null, run: runRec });
-        return { run: runRec, order: null, extraOrders: [], filtered: true };
+        if (!dry) store.save();
+        emit('run:done', { runId, order: null, run: runRec, dry });
+        return {
+          run: runRec, order: null, extraOrders: [], filtered: true,
+          analysis: null, advice: null, signal: signalFromLake,
+        };
       }
       if (signalFromLake) {
         s.attrs['信号 ID'] = signalFromLake.id;
@@ -658,6 +667,7 @@ export async function run(sceneCode, opts = {}) {
         confidenceGate: cfg(node, 'confidenceGate'),
         maskPII: cfg(node, 'maskPII'),
         requireEvidence: flow.some((n) => n.type === 'assess' && cfg(n, 'requireEvidence')),
+        dry,
       });
       runRec.guardrails = guard.hits.length;
       s.attrs = { 命中: `${guard.hits.length} 条`, 结论: guard.verdict, 人工复核: guard.humanReview ? '是' : '否' };
@@ -694,7 +704,10 @@ export async function run(sceneCode, opts = {}) {
         const route = routeAssignee(c, scene.engine);
         const assignee = route.to;
 
-        if (makesOrder) {
+        if (makesOrder && dry) {
+          // dry 模式仍然算等级、SLA、路由——那些是要度量的东西；只是不落库不发人
+          runRec.counts.orders++;
+        } else if (makesOrder) {
           const o = {
             id: store.nextOrderId(), scene: sceneCode, engine: scene.engine, customerId: cid,
             title: `${c ? c.name : ''} · ${scene.name}`, level: finalLevel, status: 'NEW',
@@ -721,7 +734,7 @@ export async function run(sceneCode, opts = {}) {
             title: `【${scene.engine === 'mk' ? '商机' : '风险'}·${finalLevel}级】${o.title}`,
             body: o.aiSummary.slice(0, 60), orderId: o.id,
           });
-        } else {
+        } else if (!dry) {
           const ch = ch0;
           deliver({
             to: assignee, channel: ch,
@@ -749,7 +762,7 @@ export async function run(sceneCode, opts = {}) {
       }
 
       // ---- 联动：风险 → 营销刹车 ----
-      if (scene.brake && script.level === '红' && script.customer) {
+      if (!dry && scene.brake && script.level === '红' && script.customer) {
         const frozen = st().orders.filter(
           (o) => o.customerId === script.customer && o.engine === 'mk' && ['NEW', 'WORKING'].includes(o.status),
         );
@@ -783,9 +796,10 @@ export async function run(sceneCode, opts = {}) {
   root.end = Date.now() - t0;
   runRec.durMs = root.end;
   runRec.status = runRec.degraded ? 'degraded' : 'ok';
-  store.save();
-  emit('run:done', { runId, order, run: runRec });
-  return { run: runRec, order, extraOrders };
+  if (!dry) store.save();
+  emit('run:done', { runId, order, run: runRec, dry });
+  // analysis / advice 一并返回：dry 模式没有工单可挂，评测要从这里取指标
+  return { run: runRec, order, extraOrders, analysis, advice, signal: signalFromLake };
 }
 
 export function confirmPending(runId) {

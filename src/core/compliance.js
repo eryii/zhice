@@ -24,7 +24,8 @@ export function checkCompliance(scene, analysis, advice, script, spanEvents, opt
   const record = (rule, detail, action) => {
     const hit = { time: now, rule, scene: scene.code, detail, action };
     hits.push(hit);
-    st().guardrailHits.unshift(hit);
+    // 评测跑的是同一批信号的重放，命中不该混进真实的合规台账
+    if (!opt.dry) st().guardrailHits.unshift(hit);
     spanEvents.push({ time: Date.now(), name: `guardrail.${rule}`, payload: detail });
   };
 
