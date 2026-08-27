@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { Card, Table, Button, Tag, App as AntApp } from 'antd';
 import { useStore } from '../core/store.js';
 import { fmtTime } from '../core/format.js';
+import { LEAD_SCENES } from '../core/lake/modelConfig.js';
 import { run } from '../core/engine.js';
 import { PageHeader } from '../components/Common.jsx';
 
@@ -42,7 +43,13 @@ export default function Scheduler() {
     return () => clearInterval(t);
   }, []);
 
-  const scenes = state.scenes.filter((s) => s.impl);
+  /* 调度页原来把 15 个已实现场景全列出来，每个都显示「下 3 次执行」，
+     看着像 15 条流水线在跑。实际只有 3 个有模型给它产线索，其余 12 个
+     每次触发都是 NO_SIGNAL。这里如实标出来——缺数据源是要解决的问题，
+     不是要藏起来的细节。 */
+  const scenes = state.scenes.filter((s) => s.impl)
+    .map((s) => ({ ...s, scheduled: LEAD_SCENES.includes(s.code) }))
+    .sort((a, b) => Number(b.scheduled) - Number(a.scheduled));
 
   const runNow = async (code) => {
     setBusy(code);
@@ -77,6 +84,9 @@ export default function Scheduler() {
                 <span>
                   <b className="mono">{code}</b> {s.name}
                   {s.silent && <Tag style={{ marginLeft: 6 }}>通道型</Tag>}
+                  {!s.scheduled && (
+                    <Tag color="default" style={{ marginLeft: 6 }}>无线索来源</Tag>
+                  )}
                 </span>
               ),
             },
@@ -92,7 +102,10 @@ export default function Scheduler() {
               dataIndex: 'cron',
               key: 'next',
               width: 180,
-              render: (cron) => {
+              render: (cron, s) => {
+                if (!s.scheduled) {
+                  return <span className="muted" style={{ fontSize: 11.5 }}>未注册调度，无模型产线索</span>;
+                }
                 const list = nextRuns(cron, 3);
                 return list.length
                   ? <span className="mono muted" style={{ fontSize: 11.5 }}>{list.map((t) => fmtTime(t)).join(' · ')}</span>
@@ -103,7 +116,12 @@ export default function Scheduler() {
               title: '操作',
               width: 100,
               render: (_, s) => (
-                <Button size="small" type="primary" loading={busy === s.code} onClick={() => runNow(s.code)}>
+                <Button
+                  size="small"
+                  type={s.scheduled ? 'primary' : 'default'}
+                  loading={busy === s.code}
+                  onClick={() => runNow(s.code)}
+                >
                   立即执行
                 </Button>
               ),

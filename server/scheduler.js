@@ -15,6 +15,7 @@ import { run, checkEscalation } from '../src/core/engine.js';
 import { getState } from '../src/core/store.js';
 import { config } from './config.js';
 import { runDailyLake } from './lakejobs.js';
+import { LEAD_SCENES } from '../src/core/lake/modelConfig.js';
 
 const tasks = [];
 const running = new Set();
@@ -62,9 +63,19 @@ export function startScheduler(log) {
   }
 
   stopScheduler();
-  const scenes = getState().scenes.filter((s) => s.impl && s.cron);
+  /* 只给「有模型给它产线索」的场景注册。其余的注册了也只是每次领空、
+     每次抛 NO_SIGNAL——RK-01 每两小时失败一次，RK-05 每六小时一次，
+     日志里全是噪声，掩盖的是「这些场景根本没有数据来源」这个真问题。
+     所以不注册，并且把名单打出来。 */
+  const impl = getState().scenes.filter((s) => s.impl && s.cron);
+  const runnable = impl.filter((s) => LEAD_SCENES.includes(s.code));
+  const orphan = impl.filter((s) => !LEAD_SCENES.includes(s.code));
   let n = 0;
-  scenes.forEach((s) => { if (scheduleScene(s, log)) n += 1; });
+  runnable.forEach((s) => { if (scheduleScene(s, log)) n += 1; });
+  if (orphan.length) {
+    log.warn(`${orphan.length} 个场景没有任何模型产线索，未注册调度：`
+      + orphan.map((s) => s.code).join('、'));
+  }
 
   // SLA 超时三级升级：原来挂在浏览器 setInterval 上，页面关了就停
   tasks.push(cron.schedule('* * * * *', () => {
@@ -92,5 +103,7 @@ export function listJobs() {
     .map((s) => ({
       code: s.code, name: s.name, cron: s.cron, sla: s.sla || null,
       running: running.has(s.code),
+      // 没有线索来源的场景在调度页要显式标出来，而不是看着像在跑
+      scheduled: LEAD_SCENES.includes(s.code),
     }));
 }

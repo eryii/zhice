@@ -175,6 +175,12 @@ export const ALL_MODELS = [
   ...Object.values(GRAPH_MODELS),
 ];
 
+/* 一个模型的产出挂到 scenes[0]——pipeline.js 生成线索时就是这么取的。
+   scenes 里的其余项是「这张卡还适用于哪些场景」的说明，拿不到线索。
+   调度据此决定给哪些场景注册 cron：没有任何模型产线索的场景，
+   注册了也只会每次领空、每次失败。 */
+export const LEAD_SCENES = [...new Set(ALL_MODELS.map((m) => m.scenes[0]).filter(Boolean))];
+
 export const MODEL_KIND_LABEL = {
   scorecard: '分箱评分卡',
   anomaly: '时序异常检测',
