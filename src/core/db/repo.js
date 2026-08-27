@@ -63,6 +63,7 @@ const map = {
       prob: r.prob == null ? null : Number(r.prob),
       timeline: (r.timeline || []).map((t) => ({ ...t, time: ms(t.time) || t.time })),
       signalId: r.signal_id, signalLevel: r.signal_level,
+      mergedSignals: r.merged_signals || [],
     }),
     toRow: (o) => ({
       id: o.id, scene: o.scene, engine: o.engine, customer_id: o.customerId,
@@ -74,6 +75,7 @@ const map = {
       value: o.value ?? null, prob: o.prob ?? null,
       timeline: (o.timeline || []).map((t) => ({ ...t, time: iso(t.time) })),
       signal_id: o.signalId ?? null, signal_level: o.signalLevel ?? null,
+      merged_signals: o.mergedSignals ?? [],
       updated_at: new Date().toISOString(),
     }),
   },
@@ -262,6 +264,9 @@ function toSignal(sig) {
   return {
     id: sig.id,
     customer: sig.customer_id,
+    // 并单要按场景说清「这条是哪件事」，claimSignal 单条时调用方本来就知道场景，
+    // 所以以前没映射；claimRelatedSignals 领的是跨场景的，必须带上
+    scene: sig.scene_code,
     level: sig.level,
     title: sig.title,
     detail: sig.detail,
@@ -279,6 +284,13 @@ function toSignal(sig) {
 export async function claimSignal(sceneCode, customerId) {
   // 挑选与标记已消费在服务端是一条语句，两个并发的场景执行不会领到同一条
   return toSignal(await apiPost('/api/db/signals/claim', { scene: sceneCode, customerId }));
+}
+
+/** 领走同一客户名下其余未消费的信号，交给同一次研判。consume=false 时只看不领 */
+export async function claimRelatedSignals(customerId, excludeId, consume = true) {
+  if (!customerId) return [];
+  const rows = await apiPost('/api/db/signals/related', { customerId, excludeId, consume });
+  return (Array.isArray(rows) ? rows : []).map(toSignal).filter(Boolean);
 }
 
 /** 看一条但不领走——试运行用 */

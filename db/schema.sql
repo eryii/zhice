@@ -126,6 +126,9 @@ create table if not exists app_orders (
   signal_id    text,
   -- 信号原始等级。研判可以上调等级（不能下调），两个都留着界面才说得清
   signal_level text,
+  -- 并单：这张工单覆盖的其余信号（跨场景或同场景堆积的）。
+  -- signal_id 仍是主信号，保持不变；这里存被并进来的那些
+  merged_signals jsonb default '[]'::jsonb,
   updated_at   timestamptz default now()
 );
 create index if not exists idx_app_orders_assignee on app_orders (assignee, status);

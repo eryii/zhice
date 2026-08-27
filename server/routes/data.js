@@ -128,6 +128,42 @@ export function registerDataRoutes(app) {
     }
   });
 
+  /* ---------- 领走同一客户名下其余未消费的信号 ----------
+   * 一个客户可能同时挂着好几条：跨场景（海川置地既劣变又大额流出），
+   * 也可能同场景堆积（日更每批都给还在阈值上的客户追加一条）。
+   * 按场景一条条领，同一件事会被切成好几张工单派给同一个客户经理。
+   * 这里把剩下的一并领走，交给同一次研判——一户一张单。
+   *
+   * consume=false 时只看不领，给评测重放用。 */
+  app.post('/api/db/signals/related', async (req, reply) => {
+    const { customerId, excludeId, consume = true, limit = 8 } = req.body || {};
+    if (!customerId) return reply.code(400).send({ error: '缺少 customerId' });
+    const n = Math.min(Math.max(Number(limit) || 8, 1), 20);
+    try {
+      if (!consume) {
+        return await query(
+          `select * from lake_signals
+            where customer_id = $1 and consumed = false and id <> coalesce($2, '')
+            order by score desc nulls last, occurred_at desc limit $3`,
+          [customerId, excludeId || null, n],
+        );
+      }
+      return await query(
+        `update lake_signals set consumed = true, consumed_at = now()
+          where id in (
+            select id from lake_signals
+             where customer_id = $1 and consumed = false and id <> coalesce($2, '')
+             order by score desc nulls last, occurred_at desc
+             limit $3 for update skip locked
+          )
+          returning *`,
+        [customerId, excludeId || null, n],
+      );
+    } catch (e) {
+      return reply.code(400).send({ error: `领取关联信号失败：${e.message}` });
+    }
+  });
+
   /* ---------- 看一条未消费信号但**不**领走 ----------
    * 试运行用。与 claim 的区别只有一个：不写 consumed。
    * 这样预览看到的和正式跑的是同一条，评测结果才有可比性。 */

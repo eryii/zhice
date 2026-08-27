@@ -23,7 +23,7 @@ import {
   invokeModel, graphQuery, deliver, dataQuery, buildAnalysis,
   agentLoopAvailable, toolSchemas, buildAgentMessages, agentStep, parseAnalysis,
 } from './ports.js';
-import { claimSignal, peekSignal } from './db/repo.js';
+import { claimSignal, peekSignal, claimRelatedSignals } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
 import { sellableTo, productById } from './lake/products.js';
 import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
@@ -199,6 +199,14 @@ export async function run(sceneCode, opts = {}) {
   }
   const signalFromLake = script;
 
+  /* 一户一张单：同一客户名下其余未消费的信号一并领走，交给同一次研判。
+     不这么做的话，海川置地这种既劣变又大额流出的客户会被切成两条线索、
+     两次研判、两张工单，派给同一个客户经理——他看到的是两件事，
+     实际是一件。同场景堆积（日更每批追加一条）也一并在这里排掉。 */
+  const related = script.customer
+    ? await claimRelatedSignals(script.customer, script.id, !dry).catch(() => [])
+    : [];
+
   const skill = store.skillByScene(sceneCode);
   const skillVer = opts.skillVersion || (skill ? skill.active : '-');
   const customer = script.customer ? store.customer(script.customer) : null;
@@ -272,7 +280,7 @@ export async function run(sceneCode, opts = {}) {
     }
 
     if (agentId === 'filter') {
-      runRec.counts.signals = script.batch ? script.batch.length : 1;
+      runRec.counts.signals = (script.batch ? script.batch.length : 1) + related.length;
       const minLevel = cfg(node, 'minLevel');
       const lvIdx = LEVEL_ORDER.indexOf(script.level);
       const minIdx = LEVEL_ORDER.indexOf(minLevel);
@@ -314,6 +322,14 @@ export async function run(sceneCode, opts = {}) {
         name: 'filter.signal',
         payload: `${script.title}（${script.level}级${script.customer ? ` · ${script.customer}` : ''}）`,
       });
+      if (related.length) {
+        s.attrs['同户并单'] = `另有 ${related.length} 条同客户信号一并领取`;
+        related.forEach((r) => s.events.push({
+          time: Date.now() - t0,
+          name: 'filter.merged_signal',
+          payload: `${r.scene || '—'}｜${r.title}（${r.level}级${r.score != null ? ` · ${r.score} 分` : ''}）`,
+        }));
+      }
       if (isDupe) {
         const last = dupes[0];
         s.events.push({
@@ -404,7 +420,7 @@ export async function run(sceneCode, opts = {}) {
       if (useAgent) {
         const sk0 = (skill?.versions || []).find((v) => v.version === skillVer);
         const messages = buildAgentMessages({
-          scene, script, customer, skillPrompt: sk0?.prompt, skillRefs: [],
+          scene, script, customer, skillPrompt: sk0?.prompt, skillRefs: [], related,
         });
         const schemas = toolSchemas(allowed, TOOLS);
         emit('agent:log', { runId, node: node.nid, kind: 'start', allowed, maxSteps });
@@ -543,6 +559,7 @@ export async function run(sceneCode, opts = {}) {
         skillPrompt: sk?.prompt,
         skillRefs: refs,
         lead: signalFromLake && signalFromLake.model ? signalFromLake : null,
+        related,
       });
       ms.end = Date.now() - t0;
       if (res.model) ms.name = `model.invoke · ${res.model}`;
@@ -679,7 +696,13 @@ export async function run(sceneCode, opts = {}) {
          AI 分析在排优先级这件事上是装饰性的。改成让研判结论生效，但**只能上调**：
          让模型有权把一个红色信号压成黄色，在银行是不可接受的风险。
          SLA 跟着最终等级走，红色压到场景配置的一半。 */
-      const sigLevel = script.level;
+      /* 并单后的等级地板取**所有信号里最高的**，不是主信号的。
+         主信号是按分值挑的，分值高不等于等级高——把一条红并进黄色主信号，
+         工单要是还按黄走，就等于研判把等级压下来了，那是红线。 */
+      const sigLevel = [script, ...related].reduce(
+        (top, x) => (LEVEL_ORDER.indexOf(x.level) > LEVEL_ORDER.indexOf(top) ? x.level : top),
+        script.level,
+      );
       const judged = analysis?.riskLevel;
       const escalated = judged && LEVEL_ORDER.indexOf(judged) > LEVEL_ORDER.indexOf(sigLevel);
       const finalLevel = escalated ? judged : sigLevel;
@@ -719,10 +742,16 @@ export async function run(sceneCode, opts = {}) {
             analysis, advice, runId, humanReview: guard ? guard.humanReview : false,
             value: advice ? advice.estValue : null, prob: advice ? advice.successProb : null,
             timeline: [
-              { time: Date.now(), text: `AI 推送生成工单（${runId} · Skill v${skillVer}）` },
+              { time: Date.now(), text: `AI 推送生成工单（${runId} · Skill v${skillVer}）`
+                + (related.length ? `，并入同客户 ${related.length} 条信号` : '') },
               { time: Date.now(), text: `派单至 ${profile(assignee)?.name || assignee}：${route.reason}` },
             ],
             signalId: signalFromLake ? signalFromLake.id : null,
+            // 并单覆盖的其余信号：工单详情要能说清「这一张单代表哪几件事」。
+            // 主信号仍是 signalId，这里只存被并进来的，全量列表由两者拼出
+            mergedSignals: related.map((r) => ({
+              id: r.id, scene: r.scene, title: r.title, level: r.level, score: r.score ?? null,
+            })),
           };
           if (cid !== targets[0]) { o.analysis = null; o.aiSummary = script.title; } // 批量副单简化
           st().orders.unshift(o);
@@ -781,6 +810,7 @@ export async function run(sceneCode, opts = {}) {
         生成工单: runRec.counts.orders,
         工单等级: escalated ? `${sigLevel} → ${finalLevel}（研判上调）` : finalLevel,
         SLA: `${slaHours}h`,
+        ...(related.length ? { 覆盖信号: `${related.length + 1} 条并为一张单` } : {}),
       };
     }
 

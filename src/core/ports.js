@@ -110,6 +110,12 @@ async function buildContext(req) {
     const g = await graphQuery(customer.id, null, 1);
     rows.push(['graph_query.related', `${(g.nodes || []).length - 1} 个关联主体`]);
   }
+  /* 同户并单的其余信号也要进字段表——它们既是上下文，也是 evidence 的合法
+     取值域。不放进来的话，模型即便看到了也没法引用，要点会因缺依据被压置信度。 */
+  (req.related || []).forEach((r, i) => {
+    rows.push([`related_signal.${i + 1}`,
+      `[${r.scene || '—'}] ${r.title}（${r.level}级${r.score != null ? ` · ${r.score} 分` : ''}）`]);
+  });
   if (req.lead) {
     rows.push(
       ['model_lead.score', String(req.lead.score)],
@@ -159,11 +165,20 @@ export function buildAgentMessages(req) {
 你可以调用取数工具补充依据，一次可以调多个；证据足够时直接给出最终结论。
 ${OUTPUT_CONTRACT}
 注意：evidence.field 只能引用你实际取到的数据字段，没取到的不许写。`;
+  /* 同户并单：这一户名下其余未消费的信号一并给出。它们可能来自别的场景
+     （既劣变又大额流出），要求一个通盘结论而不是就着主信号单独看。 */
+  const rel = (req.related || []).length
+    ? `\n【同一客户名下其余待处理信号】\n${req.related
+      .map((r, i) => `${i + 1}. [${r.scene || '—'}] ${r.title}`
+        + `（${r.level}级${r.score != null ? ` · ${r.score} 分` : ''}）`)
+      .join('\n')}\n请给出覆盖以上全部信号的通盘结论，不要只回答主信号。`
+    : '';
   const user = [
     `【场景】${req.scene.code} ${req.scene.name}（${req.scene.engine === 'mk' ? '营销' : '风控'}）`,
     `【信号】${req.script.title}`,
     req.script.detail ? `【详情】${req.script.detail}` : '',
     req.customer ? `【客户】${req.customer.name}（${req.customer.id}）` : '',
+    rel,
     '',
     '先判断还缺什么依据，需要就调工具取数；依据充分后输出最终 JSON。',
   ].filter(Boolean).join('\n');
