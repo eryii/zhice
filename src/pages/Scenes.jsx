@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Card, Table, Tag, Button, Modal, Steps, Input, Select, InputNumber,
-  Space, Radio, Result, Alert, Switch, App as AntApp, Statistic, Row, Col,
+  Space, Radio, Result, Alert, Switch, Tooltip, App as AntApp, Statistic, Row, Col,
 } from 'antd';
 import { useStore, store } from '../core/store.js';
 import { fmtDate } from '../core/format.js';
@@ -59,7 +59,14 @@ export default function Scenes() {
 
       <Row gutter={12} style={{ marginBottom: 14 }}>
         <Col xs={8}><Card size="small"><Statistic title="本部门归口" value={mine.length} /></Card></Col>
-        <Col xs={8}><Card size="small"><Statistic title="其中已实现" value={impl} valueStyle={{ color: 'var(--status-good-text)' }} /></Card></Col>
+        <Col xs={8}>
+          <Card size="small">
+            <Statistic title="其中已实现" value={impl} valueStyle={{ color: 'var(--status-good-text)' }} />
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+              已实现 = 有线索来源且能跑通。缺数据源的标「可扩展」
+            </div>
+          </Card>
+        </Col>
         <Col xs={8}><Card size="small"><Statistic title="全行场景" value={scenes.length} valueStyle={{ color: 'var(--ink-3)' }} /></Card></Col>
       </Row>
 
@@ -114,7 +121,11 @@ export default function Scenes() {
                             {s.intervention && <Tag color="gold">人工确认</Tag>}
                           </Space>
                         )
-                        : <Tag>可扩展</Tag>),
+                        : (
+                          <Tooltip title={s.needs ? `缺数据源：${s.needs}` : '尚未接入'}>
+                            <Tag>可扩展{s.needs ? ' · 缺数据源' : ''}</Tag>
+                          </Tooltip>
+                        )),
                     },
                   ]}
                 />

@@ -15,7 +15,8 @@ import * as pgdb from './db/pg.js';
 import * as graph from './db/graph.js';
 import { registerRoutes } from './routes/index.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
-import { bootState } from './state.js';
+import { bootState, getState } from './state.js';
+import { hasLeadSource } from '../src/core/lake/modelConfig.js';
 import { wirePorts } from './ports.js';
 import { syncGraph } from './graph-sync.js';
 
@@ -77,6 +78,14 @@ try {
   const g = await syncGraph();
   app.log.info(`图库同步：${g.nodes} 节点 / ${g.edges} 关系`);
   wirePorts(app.log);
+
+  /* 不变式：已实现 ⇒ 有线索来源。破了就是界面在说谎——场景标着「已实现」，
+     队列却永远取不到它，每次触发都是 NO_SIGNAL。启动时喊一声，别等演示时才发现。 */
+  const lying = getState().scenes.filter((s) => s.impl && !hasLeadSource(s));
+  if (lying.length) {
+    app.log.warn(`${lying.length} 个场景标着已实现但没有线索来源，队列取不到：`
+      + `${lying.map((s) => s.code).join('、')}——请配事件规则或改 impl: false`);
+  }
 
   if (config.scheduler) {
     // 场景已经不是调度单位了：一条队列作业按分数从高到低取，谁分高先看谁

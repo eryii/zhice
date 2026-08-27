@@ -55,15 +55,15 @@ export const DETAIL_PARENT = {
 // impl: 是否已实现（可触发）；squad: 启用的流水线步骤（assess 是唯一的智能体）；silent: 只触达不生成工单
 export const SCENES = [
   // 营销 11 类
-  { code: 'MK-01', name: '新注册企业开户拓展', engine: 'mk', stage: '获客', signal: '辖内工商新注册、未在我行开户', action: '上门开户 / 结算 / 代发', impl: true,  squad: ['filter','assess','review','dispatch'], sla: 72, cron: '0 9 * * 1-5' },
-  { code: 'MK-02', name: '供应链上下游拓客', engine: 'mk', stage: '获客', signal: '核心企业新增应付/应收对手方', action: '供应链融资 / 批量开户', impl: true,  squad: ['filter','assess','review','dispatch'], sla: 72, cron: '0 9 * * 1-5' },
+  { code: 'MK-01', name: '新注册企业开户拓展', engine: 'mk', stage: '获客', signal: '辖内工商新注册、未在我行开户', action: '上门开户 / 结算 / 代发', impl: false, needs: '工商新注册企业库（本演示环境无此数据源）',  squad: ['filter','assess','review','dispatch'], sla: 72, cron: '0 9 * * 1-5' },
+  { code: 'MK-02', name: '供应链上下游拓客', engine: 'mk', stage: '获客', signal: '核心企业新增应付/应收对手方', action: '供应链融资 / 批量开户', impl: false, needs: '核心企业应付账款明细与供应链对手方名录',  squad: ['filter','assess','review','dispatch'], sla: 72, cron: '0 9 * * 1-5' },
   { code: 'MK-03', name: '招投标中标企业拓展', engine: 'mk', stage: '获客', signal: '公开渠道中标公告', action: '保函 / 项目贷 / 结算', impl: false },
-  { code: 'MK-04', name: '代发客群零售转化', engine: 'mk', stage: '激活', signal: '代发户零售产品渗透率为零', action: '信用卡 / 消费贷 / 首笔理财', impl: true,  squad: ['filter','assess','review','dispatch'], sla: 120, cron: '0 9 * * 1' },
+  { code: 'MK-04', name: '代发客群零售转化', engine: 'mk', stage: '激活', signal: '代发户零售产品渗透率为零', action: '信用卡 / 消费贷 / 首笔理财', impl: false, needs: '代发工资名单与零售客户持有产品明细',  squad: ['filter','assess','review','dispatch'], sla: 120, cron: '0 9 * * 1' },
   { code: 'MK-05', name: '新开户企业沉睡唤醒', engine: 'mk', stage: '激活', signal: '开户满 90 天无实质交易', action: '结算激活 / 网银开通', impl: false },
   { code: 'MK-06', name: '结算资金沉淀挖潜', engine: 'mk', stage: '提升', signal: '对公账户日均沉淀上台阶', action: '现金管理 / 对公理财', impl: false, wizard: true },
-  { code: 'MK-07', name: '集团客户融资需求洞察', engine: 'mk', stage: '提升', signal: '资产负债率越阈值、债券临近到期', action: '债券承销 / 并购融资 / 银团', impl: true, squad: ['filter','assess','review','dispatch'], intervention: { assess: 'confirm' }, sla: 48, cron: '0 9 * * 1-5', precheck: 'RK-03' },
+  { code: 'MK-07', name: '集团客户融资需求洞察', engine: 'mk', stage: '提升', signal: '资产负债率越阈值、债券临近到期', action: '债券承销 / 并购融资 / 银团', impl: false, needs: '集团族谱与债券存续信息', squad: ['filter','assess','review','dispatch'], intervention: { assess: 'confirm' }, sla: 48, cron: '0 9 * * 1-5', precheck: 'RK-03' },
   { code: 'MK-08', name: '财富客户 AUM 跃迁信号', engine: 'mk', stage: '提升', signal: '大额入账、理财到期、他行赎回', action: '私行升级 / 资产配置', impl: false },
-  { code: 'MK-09', name: '贷款到期续作商机', engine: 'mk', stage: '留存', signal: '距到期 60 天且履约良好', action: '续贷 / 增额 / 利率重定价', impl: true,  squad: ['filter','assess','review','dispatch'], sla: 72, cron: '0 9 * * 1-5' },
+  { code: 'MK-09', name: '贷款到期续作商机', engine: 'mk', stage: '留存', signal: '距到期 60 天且履约良好', action: '续贷 / 增额 / 利率重定价', impl: false, needs: '贷款台账的到期日与还款计划表',  squad: ['filter','assess','review','dispatch'], sla: 72, cron: '0 9 * * 1-5' },
   { code: 'MK-10', name: '大额资金流出挽留', engine: 'mk', stage: '挽回', signal: '单笔或累计大额他行转出', action: '挽留走访 / 产品置换', impl: true,  squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
   { code: 'MK-11', name: '客户活跃度衰减预警', engine: 'mk', stage: '挽回', signal: '交易频次、余额、登录三降', action: '关系维护 / 权益召回', impl: false },
   // 风控 11 类
@@ -73,18 +73,18 @@ export const SCENES = [
     leadRule: { table: 'lake_news', windowDays: 30, requireExposure: true, level: '橙',
       where: [{ field: 'sentiment', op: 'lt', value: -0.6 }, { field: 'relevance', op: 'gte', value: 0.6 }] } },
   { code: 'RK-02', name: '关联担保圈风险传导', engine: 'rk', stage: '贷前', signal: '担保圈内任一主体劣变', action: '圈内批量排查', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
-  { code: 'RK-03', name: '集团客户统一授信超限', engine: 'rk', stage: '贷前', signal: '集团口径合计敞口越限', action: '授信压降 / 额度重排', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
+  { code: 'RK-03', name: '集团客户统一授信超限', engine: 'rk', stage: '贷前', signal: '集团口径合计敞口越限', action: '授信压降 / 额度重排', impl: false, needs: '集团口径的合并授信与用信汇总', squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
   { code: 'RK-04', name: '押品价值与权属异动', engine: 'rk', stage: '贷中', signal: '评估价下降、查封、顺位变化', action: '押品重估 / 追加担保', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24,
     // 抵押率越 90% 是行内红线；评分卡里没有押品入参，这条是唯一会看它的地方
     leadRule: { table: 'lake_collateral', windowDays: 90, requireExposure: true, level: '橙',
       where: [{ field: 'ltv', op: 'gt', value: 90 }] } },
-  { code: 'RK-05', name: '受托支付资金回流疑点', engine: 'rk', stage: '贷中', signal: '放款资金短期回流关联方', action: '用途核查 / 提前收回', impl: true, squad: ['filter','assess','review','dispatch'], sla: 8, cron: '0 */6 * * *', brake: true },
+  { code: 'RK-05', name: '受托支付资金回流疑点', engine: 'rk', stage: '贷中', signal: '放款资金短期回流关联方', action: '用途核查 / 提前收回', impl: false, needs: '受托支付流水与交易对手关联关系', squad: ['filter','assess','review','dispatch'], sla: 8, cron: '0 */6 * * *', brake: true },
   { code: 'RK-06', name: '贷款资金用途偏离', engine: 'rk', stage: '贷中', signal: '流向与约定用途不符', action: '用途整改 / 违约认定', impl: false },
   { code: 'RK-07', name: '五级分类下迁与逾期劣变', engine: 'rk', stage: '贷后', signal: '分类下迁、逾期天数越档', action: '催收 / 资产保全', impl: true, squad: ['filter','assess','review','dispatch'], sla: 8, cron: '0 7 * * *' },
   { code: 'RK-08', name: '个贷代扣失败与逾期', engine: 'rk', stage: '贷后', signal: '代扣不成功、连续逾期', action: '客户触达 / 展期审批', impl: false },
-  { code: 'RK-09', name: '普惠贷款临近到期提醒', engine: 'rk', stage: '贷后', signal: '距到期 N 天', action: '邮件提醒（不走 AI）', impl: true, squad: ['filter','dispatch'], silent: true, channel: 'mail', cron: '0 7 * * *' },
-  { code: 'RK-10', name: '账户可疑交易线索', engine: 'rk', stage: '合规', signal: '快进快出、拆分、异地集中', action: '可疑上报 / 客户尽调', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 6 * * *' },
-  { code: 'RK-11', name: '行业/区域风险资讯直达', engine: 'rk', stage: '通道', signal: '行业风险事件、区域政策变化', action: '信息号群发（不生成工单）', impl: true, squad: ['filter','assess','review','dispatch'], silent: true, channel: 'imsg', cron: '0 9 * * *' },
+  { code: 'RK-09', name: '普惠贷款临近到期提醒', engine: 'rk', stage: '贷后', signal: '距到期 N 天', action: '邮件提醒（不走 AI）', impl: false, needs: '普惠贷款台账的到期日', squad: ['filter','dispatch'], silent: true, channel: 'mail', cron: '0 7 * * *' },
+  { code: 'RK-10', name: '账户可疑交易线索', engine: 'rk', stage: '合规', signal: '快进快出、拆分、异地集中', action: '可疑上报 / 客户尽调', impl: false, needs: '账户交易行为聚合（快进快出、拆分、异地集中）', squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 6 * * *' },
+  { code: 'RK-11', name: '行业/区域风险资讯直达', engine: 'rk', stage: '通道', signal: '行业风险事件、区域政策变化', action: '信息号群发（不生成工单）', impl: false, needs: '行业与区域维度的风险事件源', squad: ['filter','assess','review','dispatch'], silent: true, channel: 'imsg', cron: '0 9 * * *' },
 ];
 
 /* ---------- 智能体定义 ---------- */
