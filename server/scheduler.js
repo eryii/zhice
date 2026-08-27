@@ -1,17 +1,23 @@
 /* 工小策 · 常驻调度
  *
- * 22 个场景各自带一条 cron，原来只在前端做预告展示、执行靠标签页里的
- * 虚拟时钟推——关掉浏览器就什么都不会发生。这里用 node-cron 让它真的定时跑。
+ * 三类定时任务：
+ *   队列作业    一条 cron，按分数从高到低连着跑，谁分高先看谁
+ *   工小数日更  raw 增量 → 特征重算 → 打分，排在队列作业之前
+ *   SLA 巡检    每分钟一次，超时工单三级升级
  *
- * 两类定时任务：
- *   场景执行    按各场景 cron 调 engine.run()，与手动触发走的是同一个入口
- *   SLA 巡检    每分钟一次 checkEscalation()，超时工单三级升级
+ * 场景 cron 撤掉了。原来 22 个场景各挂一条，各自去领「属于自己」的信号，
+ * 于是哪条先处理由 cron 时刻表定而不由风险高低定：RK-07 七点跑、MK-10 八点跑，
+ * 一条 90 分的劣变要等到七点，而八点那条 86 分的商机跟它没有可比性也没有先后
+ * 依据。更实际的问题是 12 个场景根本没有模型给它产线索，每天准时空转。
  *
- * 同一场景上一轮没跑完就不开下一轮：引擎会写内存工作集，并发跑同一场景
- * 会让计数器和工单号打架。
+ * 现在是一条队列。场景退到它该在的位置——一张配置表，决定「这类问题用哪套
+ * 参数跑」，而不是「这条信号归谁」。
+ *
+ * 队列作业串行跑，不并发：引擎会写内存工作集，并发会让计数器和工单号打架。
  */
 import cron from 'node-cron';
-import { run, checkEscalation } from '../src/core/engine.js';
+import { runNext, checkEscalation } from '../src/core/engine.js';
+import { flushNow } from '../src/core/db/sync.js';
 import { getState } from '../src/core/store.js';
 import { config } from './config.js';
 import { runDailyLake } from './lakejobs.js';
@@ -20,30 +26,38 @@ import { LEAD_SCENES } from '../src/core/lake/modelConfig.js';
 const tasks = [];
 const running = new Set();
 
-function scheduleScene(scene, log) {
-  if (!cron.validate(scene.cron)) {
-    log.warn(`${scene.code} 的 cron 表达式无效，跳过：${scene.cron}`);
-    return false;
-  }
-  const task = cron.schedule(scene.cron, async () => {
-    if (running.has(scene.code)) {
-      log.warn(`${scene.code} 上一轮还没跑完，本次跳过`);
-      return;
-    }
-    running.add(scene.code);
-    const t0 = Date.now();
+/* 一轮队列作业：从队列头连着取，直到取空或达到本轮上限。
+   上限是必须的——池子里有一百多条时，一次跑完既拖垮模型端点，也让一线
+   同一个早上收到几十条待办。分批消化，剩下的下一轮再说。 */
+async function drainQueue(log, limit) {
+  let done = 0;
+  let orders = 0;
+  for (let i = 0; i < limit; i += 1) {
     try {
-      const res = await run(scene.code, { source: 'scheduler', fast: true, autoConfirm: true });
+      // eslint-disable-next-line no-await-in-loop
+      const res = await runNext({ source: 'scheduler', fast: true, autoConfirm: true });
       const c = res.run.counts;
-      log.info(`${scene.code} ${res.run.status} · 信号 ${c.signals} / 工单 ${c.orders} / 触达 ${c.delivered} · ${Date.now() - t0}ms`);
+      done += 1;
+      orders += c.orders;
+      log.info(`队列 ${res.run.scene} ${res.run.status} · 信号 ${c.signals} / 工单 ${c.orders} / 触达 ${c.delivered}`);
     } catch (e) {
-      log.error(`${scene.code} 执行失败：${e.message}`);
-    } finally {
-      running.delete(scene.code);
+      if (e.code === 'NO_SIGNAL') break;   // 队列空了，正常收工
+      log.error(`队列执行失败：${e.message}`);
+      break;                                // 连续失败没有意义，等下一轮
     }
-  });
-  tasks.push(task);
-  return true;
+  }
+  /* 显式落盘，不等那 900ms 防抖。
+     信号的消费是直接写库的，工单却要经过防抖批量 upsert——进程在这中间被杀
+     （重启、部署），就会出现「信号已消费但工单没落库」：那一户的线索没了，
+     单子也没有，谁也不知道它被处理过。一轮结束落一次，把窗口关掉。 */
+  if (done) {
+    try {
+      await flushNow();
+    } catch (e) {
+      log.error(`队列结果落盘失败：${e.message}`);
+    }
+  }
+  return { done, orders };
 }
 
 export function startScheduler(log) {
@@ -63,17 +77,34 @@ export function startScheduler(log) {
   }
 
   stopScheduler();
-  /* 只给「有模型给它产线索」的场景注册。其余的注册了也只是每次领空、
-     每次抛 NO_SIGNAL——RK-01 每两小时失败一次，RK-05 每六小时一次，
-     日志里全是噪声，掩盖的是「这些场景根本没有数据来源」这个真问题。
-     所以不注册，并且把名单打出来。 */
-  const impl = getState().scenes.filter((s) => s.impl && s.cron);
-  const runnable = impl.filter((s) => LEAD_SCENES.includes(s.code));
-  const orphan = impl.filter((s) => !LEAD_SCENES.includes(s.code));
+  /* 一条队列作业取代 22 条场景 cron。排在工小数日更之后：
+     当天的 raw 与线索先落地，队列才有东西可取。 */
   let n = 0;
-  runnable.forEach((s) => { if (scheduleScene(s, log)) n += 1; });
+  if (cron.validate(config.queueCron)) {
+    tasks.push(cron.schedule(config.queueCron, async () => {
+      if (running.has('__queue__')) {
+        log.warn('队列作业上一轮还没跑完，本次跳过');
+        return;
+      }
+      running.add('__queue__');
+      const t0 = Date.now();
+      try {
+        const { done, orders } = await drainQueue(log, config.queueBatch);
+        log.info(`队列作业完成：处理 ${done} 户 / 生成工单 ${orders} · ${Date.now() - t0}ms`);
+      } finally {
+        running.delete('__queue__');
+      }
+    }));
+    n = 1;
+    log.info(`队列作业已在册：${config.queueCron}，每轮最多 ${config.queueBatch} 户`);
+  } else {
+    log.warn(`QUEUE_CRON 表达式无效，队列作业未启动：${config.queueCron}`);
+  }
+
+  const impl = getState().scenes.filter((s) => s.impl);
+  const orphan = impl.filter((s) => !LEAD_SCENES.includes(s.code));
   if (orphan.length) {
-    log.warn(`${orphan.length} 个场景没有任何模型产线索，未注册调度：`
+    log.warn(`${orphan.length} 个场景没有任何模型产线索，队列永远取不到它们：`
       + orphan.map((s) => s.code).join('、'));
   }
 
@@ -97,13 +128,22 @@ export function stopScheduler() {
 }
 
 /** 供 /api/scheduler 查看在册任务 */
+/** 供 /api/scheduler 查看在册任务。场景已经不是调度单位了，这里报的是作业 */
 export function listJobs() {
-  return getState().scenes
-    .filter((s) => s.impl && s.cron)
-    .map((s) => ({
-      code: s.code, name: s.name, cron: s.cron, sla: s.sla || null,
-      running: running.has(s.code),
-      // 没有线索来源的场景在调度页要显式标出来，而不是看着像在跑
-      scheduled: LEAD_SCENES.includes(s.code),
-    }));
+  return [
+    {
+      key: 'queue', name: '队列作业', cron: config.queueCron,
+      detail: `按模型分值从高到低，每轮最多 ${config.queueBatch} 户`,
+      running: running.has('__queue__'),
+    },
+    ...(config.lakeJob ? [{
+      key: 'lake', name: '工小数日更', cron: config.lakeCron,
+      detail: 'raw 增量 → 特征重算 → 模型打分',
+      running: running.has('__lake__'),
+    }] : []),
+    {
+      key: 'sla', name: 'SLA 巡检', cron: '* * * * *',
+      detail: '超时工单三级升级', running: false,
+    },
+  ];
 }

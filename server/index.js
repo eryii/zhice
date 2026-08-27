@@ -79,10 +79,11 @@ try {
   wirePorts(app.log);
 
   if (config.scheduler) {
+    // 场景已经不是调度单位了：一条队列作业按分数从高到低取，谁分高先看谁
     const n = startScheduler(app.log);
-    app.log.info(`常驻调度已启动，${n} 个场景在册`);
+    if (!n) app.log.warn('队列作业未注册，常驻调度只剩 SLA 巡检');
   } else {
-    app.log.warn('SCHEDULER=off，常驻调度未启动（场景仍可手动触发）');
+    app.log.warn('SCHEDULER=off，常驻调度未启动（仍可手动触发）');
   }
 
   await app.listen({ port: config.port, host: config.host });

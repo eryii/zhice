@@ -23,8 +23,9 @@ import {
   invokeModel, graphQuery, deliver, dataQuery, buildAnalysis,
   agentLoopAvailable, toolSchemas, buildAgentMessages, agentStep, parseAnalysis,
 } from './ports.js';
-import { claimSignal, peekSignal, claimRelatedSignals } from './db/repo.js';
+import { claimSignal, peekSignal, claimRelatedSignals, peekTopSignal } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
+import { LEAD_SCENES } from './lake/modelConfig.js';
 import { sellableTo, productById } from './lake/products.js';
 import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
 import { getLLMConfig } from './llm.js';
@@ -830,6 +831,38 @@ export async function run(sceneCode, opts = {}) {
   emit('run:done', { runId, order, run: runRec, dry });
   // analysis / advice 一并返回：dry 模式没有工单可挂，评测要从这里取指标
   return { run: runRec, order, extraOrders, analysis, advice, signal: signalFromLake };
+}
+
+/* ---------- 队列入口：按分数领，不按场景领 ----------
+ *
+ * 原来是 22 个场景各挂一条 cron，各自去领「属于自己」的信号。那意味着
+ * 场景是入口，而入口决定了一切：哪条先处理由 cron 时刻表定，不由风险高低定；
+ * 同一个客户的几件事被切给不同场景；12 个没有数据源的场景照样每天空转。
+ *
+ * 改成一条队列：谁分高先看谁。场景退到它该在的位置——一张配置表，
+ * 决定「这类问题用哪套参数跑」（SLA、条线、Skill 版本、工具白名单），
+ * 而不是「这条信号归谁」。归属由队列头那条信号自己带的 scene_code 决定。
+ *
+ * 领取本身仍走 run() 里那条带 for update skip locked 的语句，这里只 peek——
+ * 并发安全在那一层，不在这一层。
+ */
+export async function runNext(opts = {}) {
+  const impl = new Set(getState().scenes.filter((x) => x.impl).map((x) => x.code));
+  const scenes = LEAD_SCENES.filter((c) => impl.has(c));
+  if (!scenes.length) {
+    const err = new Error('没有任何已实现的场景有模型产线索');
+    err.code = 'NO_SIGNAL';
+    throw err;
+  }
+  const top = await peekTopSignal(scenes);
+  if (!top) {
+    const err = new Error('队列为空——所有信号都已消费，请到工小数「造数与库表」生成或等日更');
+    err.code = 'NO_SIGNAL';
+    throw err;
+  }
+  /* 把队列头的客户交给 run()。run() 会领这个客户在该场景下分最高的那条
+     ——正是刚 peek 到的这条——再把该客户其余的一并并单。 */
+  return run(top.scene, { ...opts, customerId: top.customer, source: opts.source || 'queue' });
 }
 
 export function confirmPending(runId) {

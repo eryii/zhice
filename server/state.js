@@ -86,8 +86,11 @@ export async function bootState() {
 /* ---------- 写回 ---------- */
 
 /** 后台推库：失败只记日志并回退脏标记，不阻断引擎——跟浏览器侧同一套取舍 */
+/* 即发即忘，但把 promise 还回去：调用方（sync 的 flushNow）需要能等到本批写完。
+   catch 链本身也返回，所以等待方拿到的永远是 resolved——单条失败不该让整批的
+   等待挂掉，失败的行已经从 shipped 里摘掉，下一轮会重推。 */
 function bg(promise, what, onFail) {
-  promise.catch((e) => {
+  return promise.catch((e) => {
     console.warn(`[pg] ${what} 写回失败：${e.message}`);
     if (onFail) onFail();
     emit('repo:error', { what, message: e.message });
@@ -98,8 +101,8 @@ function bg(promise, what, onFail) {
    （有业务主键的 upsert，app_audit / app_guardrail_hits 这种自增主键表只增不改），
    jsonb 列的序列化也在那一层统一处理。 */
 function push(table, rows, what, onFail) {
-  if (!rows.length) return;
-  bg(writeRows(table, rows), what, onFail);
+  if (!rows.length) return null;
+  return bg(writeRows(table, rows), what, onFail);
 }
 
 export const pgWriter = {

@@ -128,6 +128,25 @@ export function registerDataRoutes(app) {
     }
   });
 
+  /* ---------- 看队列头：全场景里分数最高的一条未消费信号 ----------
+   * 入口从「每个场景各自去领属于自己的信号」改成「谁分高先看谁」。
+   * 只 peek 不领——领取仍由 claim 走，那条语句带 for update skip locked，
+   * 并发安全在那里保证；这里只回答「下一个该看谁」。
+   * scenes 限定在已实现且有模型产线索的场景，避免挑出一条没人能跑的。 */
+  app.post('/api/db/signals/top', async (req, reply) => {
+    const { scenes } = req.body || {};
+    if (!Array.isArray(scenes) || !scenes.length) {
+      return reply.code(400).send({ error: '缺少 scenes' });
+    }
+    const rows = await query(
+      `select * from lake_signals
+        where consumed = false and scene_code = any($1::text[])
+        order by score desc nulls last, occurred_at desc limit 1`,
+      [scenes],
+    );
+    return rows[0] || null;
+  });
+
   /* ---------- 领走同一客户名下其余未消费的信号 ----------
    * 一个客户可能同时挂着好几条：跨场景（海川置地既劣变又大额流出），
    * 也可能同场景堆积（日更每批都给还在阈值上的客户追加一条）。

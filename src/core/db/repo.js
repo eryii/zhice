@@ -221,8 +221,11 @@ export async function hydrate(onProgress) {
  * ============================================================ */
 /* 后台推送，不 await：界面已经更新完了，推库慢一点没关系。
  * onFail 把这批行退回"待同步"，下次变更时重试。 */
+/* 即发即忘，但把 promise 还回去：调用方（sync 的 flushNow）需要能等到本批写完。
+   catch 链本身也返回，所以等待方拿到的永远是 resolved——单条失败不该让整批的
+   等待挂掉，失败的行已经从 shipped 里摘掉，下一轮会重推。 */
 function bg(promise, what, onFail) {
-  promise.catch((e) => {
+  return promise.catch((e) => {
     console.warn(`[repo] ${what} 推送失败：${e.message}`);
     if (onFail) onFail();
     emit('repo:error', { what, message: e.message });
@@ -234,13 +237,13 @@ const writeRows = (table, rows, mode) =>
   apiPost(`/api/db/rows/${table}`, { rows, mode: mode || 'upsert' });
 
 function push(table, rows, what, onFail) {
-  if (!rows.length) return;
-  bg(writeRows(table, rows), what, onFail);
+  if (!rows.length) return null;
+  return bg(writeRows(table, rows), what, onFail);
 }
 
 function append(table, rows, what, onFail) {
-  if (!rows.length) return;
-  bg(writeRows(table, rows, 'insert'), what, onFail);
+  if (!rows.length) return null;
+  return bg(writeRows(table, rows, 'insert'), what, onFail);
 }
 
 export const pushOrder = (o, f) => push('app_orders', [map.order.toRow(o)], '工单', f);
@@ -284,6 +287,11 @@ function toSignal(sig) {
 export async function claimSignal(sceneCode, customerId) {
   // 挑选与标记已消费在服务端是一条语句，两个并发的场景执行不会领到同一条
   return toSignal(await apiPost('/api/db/signals/claim', { scene: sceneCode, customerId }));
+}
+
+/** 队列头：全场景里分数最高的一条未消费信号。只看不领 */
+export async function peekTopSignal(scenes) {
+  return toSignal(await apiPost('/api/db/signals/top', { scenes }));
 }
 
 /** 领走同一客户名下其余未消费的信号，交给同一次研判。consume=false 时只看不领 */

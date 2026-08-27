@@ -27,14 +27,22 @@ export function configureSync({ writer: w, gate: g } = {}) {
   shipped = null; // 换了目标就得重新算一遍谁没推过
 }
 
-const pushOrders = (...a) => writer.pushOrders(...a);
-const pushRun = (...a) => writer.pushRun(...a);
-const pushMessage = (...a) => writer.pushMessage(...a);
-const pushAudit = (...a) => writer.pushAudit(...a);
-const pushGuardrailHits = (...a) => writer.pushGuardrailHits(...a);
-const pushSkill = (...a) => writer.pushSkill(...a);
-const pushScene = (...a) => writer.pushScene(...a);
-const pushEval = (...a) => writer.pushEval(...a);
+/* 写回是即发即忘的：界面不等落盘，失败只提示不回滚。
+   但「即发即忘」不等于「无从等待」——每次派出的 promise 收进 inflight，
+   flushNow() 据此可以真的等到本批写完。队列作业需要这个保证：
+   信号的消费是直接写库的，工单却走批量 upsert，两者之间被杀就会出现
+   「线索没了、单子也没有」。 */
+let inflight = [];
+const track = (p) => { if (p && typeof p.then === 'function') inflight.push(p); return p; };
+
+const pushOrders = (...a) => track(writer.pushOrders(...a));
+const pushRun = (...a) => track(writer.pushRun(...a));
+const pushMessage = (...a) => track(writer.pushMessage(...a));
+const pushAudit = (...a) => track(writer.pushAudit(...a));
+const pushGuardrailHits = (...a) => track(writer.pushGuardrailHits(...a));
+const pushSkill = (...a) => track(writer.pushSkill(...a));
+const pushScene = (...a) => track(writer.pushScene(...a));
+const pushEval = (...a) => track(writer.pushEval(...a));
 
 const DEBOUNCE = 900;
 
@@ -177,10 +185,14 @@ export function stopSync() {
   shipped = null;
 }
 
-/** 立即把积压的变化推上去（切走数据源或手动「同步」时用） */
-export function flushNow() {
+/** 立即把积压的变化推上去，并等到本批真的写完（切走数据源、手动同步、队列收尾用） */
+export async function flushNow() {
   clearTimeout(timer);
   flush();
+  const batch = inflight;
+  inflight = [];
+  // 单条失败不该让整批的等待挂掉——失败的行已经从 shipped 里摘掉，下轮会重推
+  await Promise.allSettled(batch);
 }
 
 /** 全量重推：把所有行当成没同步过再来一遍，用于失败后手动补救 */

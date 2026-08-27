@@ -32,9 +32,19 @@ export const config = {
 
   /* 工小数的日更作业：每天给存量客户追加一天 raw，重算特征与打分。
      造数按钮是全量重建，这个是增量——湖不再是一次性灌完就不动。
-     off 关掉；cron 默认每天 06:30，早于工小策各场景的 09:00 调度。 */
+     off 关掉；cron 默认每天 06:30，早于队列作业。 */
   lakeCron: process.env.LAKE_CRON || '30 6 * * *',
   lakeJob: process.env.LAKE_JOB !== 'off',
+
+  /* 队列作业：取代原来 22 条场景 cron。按模型分值从高到低连着跑，
+     谁分高先看谁——处理顺序由风险高低定，不由 cron 时刻表定。
+     07:00 起，排在日更之后，当天的线索先落地。
+
+     queueBatch 是每轮上限，不是队列长度。池子里有一百多条时一次跑完
+     既拖垮模型端点，也让一线同一个早上收到几十条待办——分批消化，
+     剩下的下一轮再说。 */
+  queueCron: process.env.QUEUE_CRON || '0 7 * * *',
+  queueBatch: Number(process.env.QUEUE_BATCH || 20),
 
   /* 常驻调度总开关。关掉后服务端只提供 API，场景仍可手动触发，
      方便在本机开两个实例调试而不会两边都在按 cron 跑。 */
