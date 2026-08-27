@@ -119,6 +119,7 @@ const map = {
       signal: r.signal, action: r.action, impl: r.impl, squad: r.squad,
       sla: r.sla, cron: r.cron, channel: r.channel || undefined,
       silent: r.silent, brake: r.brake, intervention: r.intervention || undefined,
+      leadRule: r.lead_rule || undefined,
       // flow / owner 等后加的字段走 extra，避免每次 hydrate 把节点配置抹掉
       ...(r.extra || {}),
     }),
@@ -127,6 +128,7 @@ const map = {
       signal: s.signal, action: s.action, impl: !!s.impl, squad: s.squad || [],
       sla: s.sla ?? null, cron: s.cron ?? null, channel: s.channel ?? null,
       silent: !!s.silent, brake: !!s.brake, intervention: s.intervention ?? null,
+      lead_rule: s.leadRule ?? null,
       /* extra 装后加的字段，避免每次 hydrate 把它们抹掉。
          去掉了两个死字段：wizardScript 是早先「断网也能演示」留下的假信号，
          引擎领不到信号现在直接抛 NO_SIGNAL，没人读它；flow 在流水线改成

@@ -29,6 +29,8 @@ import { buildFeatures } from '../src/core/lake/features.js';
 import { runScoring } from '../src/platform/lake/pipeline.js';
 import { query } from './db/pg.js';
 import { writeRows } from './db/write.js';
+import { runAllRules } from './leadrules.js';
+import { getState } from '../src/core/store.js';
 import { chat, extractJSON, isLLMReady } from '../src/core/llm.js';
 
 /* 文本型事实交给模型，数值型的不动。
@@ -251,12 +253,19 @@ export async function runDailyLake({ now = Date.now(), log = console } = {}) {
   const toWrite = leads.filter((l) => !existing.has(l.id));
   if (toWrite.length) await writeRows('lake_signals', toWrite, 'upsert');
 
+  /* ---- 4. 事件型线索 ----
+     模型打分覆盖的是状态型信号；今天新入湖的舆情、押品异动这类「新发生了什么」
+     由场景自己的 leadRule 判定。放在打分之后：两者写的是同一张表，
+     去重条件（同客户同场景已有未消费线索则不再产出）要能看到刚写进去的那批。 */
+  const events = await runAllRules(getState().scenes || [], log);
+
   const out = {
     txn: txn.length, news: richNews.length, filings: richFilings.length,
-    features: featureRows.length, models: modelRuns.length, signals: toWrite.length,
+    features: featureRows.length, models: modelRuns.length,
+    signals: toWrite.length, events,
   };
   log.info?.(`[lake] 日更批次 ${batch}｜行内：流水 ${out.txn}`
     + `｜外部：舆情 ${out.news}${isLLMReady() ? '（模型改写）' : ''} · 工商 ${out.filings}${isLLMReady() ? '（模型改写）' : ''}`
-    + `｜加工：特征 ${out.features} 户 · 线索 ${out.signals} 条`);
+    + `｜加工：特征 ${out.features} 户 · 模型线索 ${out.signals} 条 · 事件线索 ${out.events} 条`);
   return out;
 }

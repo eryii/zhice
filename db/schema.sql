@@ -88,6 +88,8 @@ create table if not exists app_scenes (
   silent       boolean default false,
   brake        boolean default false,
   intervention jsonb,
+  -- 事件型线索规则：入湖即判，命中就出线索。状态型信号走模型打分，不用这个
+  lead_rule    jsonb,
   extra        jsonb default '{}'::jsonb,
   updated_at   timestamptz default now()
 );

@@ -25,7 +25,7 @@ import {
 } from './ports.js';
 import { claimSignal, peekSignal, claimRelatedSignals, peekTopSignal } from './db/repo.js';
 import { normalizeFlow, NODE_TYPES, cfg, defaultTools, TOOLS, LEVEL_ORDER } from './flow.js';
-import { LEAD_SCENES } from './lake/modelConfig.js';
+import { hasLeadSource } from './lake/modelConfig.js';
 import { sellableTo, productById } from './lake/products.js';
 import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
 import { getLLMConfig } from './llm.js';
@@ -873,8 +873,9 @@ export async function run(sceneCode, opts = {}) {
  * 并发安全在那一层，不在这一层。
  */
 export async function runNext(opts = {}) {
-  const impl = new Set(getState().scenes.filter((x) => x.impl).map((x) => x.code));
-  const scenes = LEAD_SCENES.filter((c) => impl.has(c));
+  /* 「有线索来源」有两条路：模型产出（LEAD_SCENES）或场景自己配了事件规则。
+     只看前者的话，事件型场景刚写进去的线索队列取不到。 */
+  const scenes = getState().scenes.filter((x) => x.impl && hasLeadSource(x)).map((x) => x.code);
   if (!scenes.length) {
     const err = new Error('没有任何已实现的场景有模型产线索');
     err.code = 'NO_SIGNAL';

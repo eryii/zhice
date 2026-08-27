@@ -186,3 +186,22 @@ export const MODEL_KIND_LABEL = {
   anomaly: '时序异常检测',
   graph: '图风险传导',
 };
+
+/** 这个场景有没有线索来源。两条路：模型产出，或场景自己配了事件规则。
+    调度、队列、界面都要问这个问题，抽在一处——各处各写一份的话，
+    加了事件规则之后总有地方漏改，表现为「配了规则但队列还是取不到」。 */
+export const hasLeadSource = (scene) => !!scene
+  && (LEAD_SCENES.includes(scene.code) || !!scene.leadRule);
+
+/** 这个场景的来源说明，给界面用 */
+export const leadSourcesOf = (scene) => {
+  if (!scene) return [];
+  const models = ALL_MODELS.filter((m) => m.scenes[0] === scene.code)
+    .map((m) => ({ kind: 'model', label: `${m.name} v${m.version}`, sub: MODEL_KIND_LABEL[m.kind] || m.kind }));
+  if (scene.leadRule) {
+    models.push({ kind: 'rule', label: '事件规则', sub: `${scene.leadRule.table} · 入湖即判` });
+  }
+  return models;
+};
+
+

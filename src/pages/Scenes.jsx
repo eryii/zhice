@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Card, Table, Tag, Button, Modal, Steps, Input, Select, InputNumber,
-  Space, Radio, Result, Alert, App as AntApp, Statistic, Row, Col,
+  Space, Radio, Result, Alert, Switch, App as AntApp, Statistic, Row, Col,
 } from 'antd';
 import { useStore, store } from '../core/store.js';
 import { fmtDate } from '../core/format.js';
 import { run } from '../core/engine.js';
 import { NODE_TYPES, PIPELINES } from '../core/flow.js';
 import { ALL_MODELS } from '../core/lake/modelConfig.js';
+import { RULE_SOURCES, OP_LABEL, validateRule } from '../core/lake/leadRules.js';
 import { POSITIONS, LINE_DEPT, ownsScene, canCreateScene, primaryLine, ownerForNew, sceneOwner } from '../core/org.js';
 import { PageHeader } from '../components/Common.jsx';
 import { ActionIcon, AgentIcon } from '../icons.jsx';
@@ -158,9 +159,17 @@ function SceneWizard({ open, onClose, onCreated }) {
     squad: [...PIPELINES.full],
     sla: 72,
     channel: 'todo',
+    /* 线索来源。null = 暂不设置（建出来进不了队列，确认步骤会明说）。
+       模型来源不在这里选——模型挂哪个场景是工小数的登记表决定的，
+       这里能配的只有事件规则。 */
+    leadRule: null,
   });
 
   const set = (patch) => setData((d) => ({ ...d, ...patch }));
+
+  // 这个编码有没有模型在供它——模型挂靠由工小数的登记表定，向导只能如实显示
+  const modelSrc = ALL_MODELS.filter((m) => m.scenes[0] === data.code);
+  const ruleCheck = data.leadRule ? validateRule(data.leadRule) : { ok: true, errors: [] };
 
   const switchLine = (v) => { setLine(v); set({ code: nextCode(v) }); };
 
@@ -184,6 +193,7 @@ function SceneWizard({ open, onClose, onCreated }) {
       sla: data.sla,
       channel: data.channel === 'todo' ? undefined : data.channel,
       silent: data.channel !== 'todo',
+      leadRule: data.leadRule || undefined,
     });
 
     if (!store.skillByScene(data.code)) {
@@ -248,6 +258,7 @@ function SceneWizard({ open, onClose, onCreated }) {
         <Button
           key="next"
           type="primary"
+          disabled={step === 1 && !ruleCheck.ok}
           onClick={() => (step === 3 ? create() : setStep((s) => s + 1))}
         >
           {step === 3 ? '创建并生效' : '下一步'}
@@ -270,7 +281,7 @@ function SceneWizard({ open, onClose, onCreated }) {
             size="small"
             current={step}
             style={{ marginBottom: 20 }}
-            items={[{ title: '基本信息' }, { title: '流水线' }, { title: '收件与 SLA' }, { title: '确认' }]}
+            items={[{ title: '基本信息' }, { title: '线索来源' }, { title: '处置配置' }, { title: '确认' }]}
           />
 
           {step === 0 && (
@@ -296,6 +307,134 @@ function SceneWizard({ open, onClose, onCreated }) {
 
           {step === 1 && (
             <>
+              <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+                队列按线索取信号，没有来源的场景建出来只会空转——已实现的场景里
+                现在就有 10 个是这样。所以这一步先问「信号从哪来」，再谈怎么处置。
+              </div>
+              {modelSrc.length > 0 && (
+                <Alert
+                  type="success" showIcon style={{ marginBottom: 12 }}
+                  message={`已有模型产出本场景线索：${modelSrc.map((m) => `${m.name} v${m.version}`).join('、')}`}
+                  description="模型挂在哪个场景由工小数的模型登记表决定，这里不用再配。"
+                />
+              )}
+              <Radio.Group
+                value={data.leadRule ? 'rule' : 'none'}
+                onChange={(e) => set({
+                  leadRule: e.target.value === 'rule'
+                    ? { table: 'lake_news', windowDays: 30, requireExposure: true, level: '橙',
+                        where: [{ field: 'sentiment', op: 'lt', value: -0.6 }] }
+                    : null,
+                })}
+              >
+                <Space direction="vertical" size={10}>
+                  <Radio value="rule">
+                    <b>事件规则</b>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {' '}· 入湖即判，命中就出线索。适合「新发生了什么」——舆情、司法、押品异动
+                    </span>
+                  </Radio>
+                  <Radio value="none">
+                    <b>暂不设置</b>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {' '}· 配置先建好，来源以后补。在那之前队列取不到它
+                    </span>
+                  </Radio>
+                </Space>
+              </Radio.Group>
+
+              {data.leadRule && (
+                <div style={{
+                  marginTop: 14, padding: 14,
+                  border: '1px solid var(--line-1)', borderRadius: 8, background: 'var(--surface-2)',
+                }}>
+                  <Space wrap align="center" style={{ marginBottom: 10 }}>
+                    <span className="muted" style={{ fontSize: 12.5 }}>事件源</span>
+                    <Select
+                      size="small" style={{ width: 150 }}
+                      value={data.leadRule.table}
+                      onChange={(v) => {
+                        const f = Object.keys(RULE_SOURCES[v].fields)[0];
+                        set({ leadRule: { ...data.leadRule, table: v, where: [{ field: f, op: 'lt', value: 0 }] } });
+                      }}
+                      options={Object.entries(RULE_SOURCES).map(([k, v]) => ({ value: k, label: `${v.label}（${k}）` }))}
+                    />
+                    <span className="muted" style={{ fontSize: 12.5 }}>回溯</span>
+                    <InputNumber
+                      size="small" min={1} max={90} style={{ width: 76 }} addonAfter="天"
+                      value={data.leadRule.windowDays}
+                      onChange={(v) => set({ leadRule: { ...data.leadRule, windowDays: v || 30 } })}
+                    />
+                    <span className="muted" style={{ fontSize: 12.5 }}>等级</span>
+                    <Select
+                      size="small" style={{ width: 72 }}
+                      value={data.leadRule.level}
+                      onChange={(v) => set({ leadRule: { ...data.leadRule, level: v } })}
+                      options={['红', '橙', '黄', '绿'].map((v) => ({ value: v, label: v }))}
+                    />
+                  </Space>
+
+                  {data.leadRule.where.map((c, idx) => {
+                    const fields = RULE_SOURCES[data.leadRule.table].fields;
+                    const spec = fields[c.field] || {};
+                    const patch = (p) => {
+                      const next = data.leadRule.where.slice();
+                      next[idx] = { ...next[idx], ...p };
+                      set({ leadRule: { ...data.leadRule, where: next } });
+                    };
+                    return (
+                      <Space key={idx} wrap align="center" style={{ marginBottom: 8 }}>
+                        <Select
+                          size="small" style={{ width: 120 }} value={c.field}
+                          onChange={(v) => patch({ field: v, value: fields[v].type === 'text' ? '' : 0 })}
+                          options={Object.entries(fields).map(([k, v]) => ({ value: k, label: v.label }))}
+                        />
+                        <Select
+                          size="small" style={{ width: 92 }} value={c.op}
+                          onChange={(v) => patch({ op: v })}
+                          options={Object.entries(OP_LABEL).map(([k, v]) => ({ value: k, label: v }))}
+                        />
+                        {spec.type === 'text'
+                          ? <Input size="small" style={{ width: 130 }} value={c.value} onChange={(e) => patch({ value: e.target.value })} />
+                          : <InputNumber size="small" style={{ width: 100 }} value={c.value} onChange={(v) => patch({ value: v })} />}
+                        <span className="muted" style={{ fontSize: 11.5 }}>{spec.hint}</span>
+                        {data.leadRule.where.length > 1 && (
+                          <Button size="small" type="text" onClick={() => set({
+                            leadRule: { ...data.leadRule, where: data.leadRule.where.filter((_, k) => k !== idx) },
+                          })}>删除</Button>
+                        )}
+                      </Space>
+                    );
+                  })}
+
+                  <Space wrap>
+                    <Button size="small" onClick={() => {
+                      const fields = Object.keys(RULE_SOURCES[data.leadRule.table].fields);
+                      const used = data.leadRule.where.map((c) => c.field);
+                      const next = fields.find((f) => !used.includes(f)) || fields[0];
+                      set({ leadRule: { ...data.leadRule, where: [...data.leadRule.where, { field: next, op: 'gte', value: 0 }] } });
+                    }}>加一个条件</Button>
+                    <Switch
+                      size="small"
+                      checked={data.leadRule.requireExposure}
+                      onChange={(v) => set({ leadRule: { ...data.leadRule, requireExposure: v } })}
+                    />
+                    <span className="muted" style={{ fontSize: 12 }}>仅限有用信的客户</span>
+                  </Space>
+
+                  {!ruleCheck.ok && (
+                    <Alert
+                      type="error" showIcon style={{ marginTop: 10 }}
+                      message="规则不合法" description={ruleCheck.errors.join('；')}
+                    />
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {step === 2 && (
+            <Space direction="vertical" style={{ width: '100%' }} size={14}>
               <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
                 流水线只有两条基线。节点顺序是硬约束——审查必须在分发之前，
                 否则就是未经合规检查触达——所以这里选的是形态，不是节点。
@@ -327,11 +466,6 @@ function SceneWizard({ open, onClose, onCreated }) {
               <pre className="code-block" style={{ marginTop: 14 }}>
 {`squad: [${data.squad.map((x) => `'${x}'`).join(', ')}]`}
               </pre>
-            </>
-          )}
-
-          {step === 2 && (
-            <Space direction="vertical" style={{ width: '100%' }} size={14}>
               <div>
                 <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>收件规则</div>
                 <Input disabled value="客户归属客户经理，由关系图谱解析" />
@@ -359,12 +493,15 @@ function SceneWizard({ open, onClose, onCreated }) {
           {step === 3 && (
             <>
               {(() => {
-                const src = ALL_MODELS.filter((m) => m.scenes[0] === data.code);
-                return src.length ? (
+                const parts = [
+                  ...modelSrc.map((m) => `${m.name} v${m.version}`),
+                  ...(data.leadRule ? [`事件规则（${RULE_SOURCES[data.leadRule.table].label}）`] : []),
+                ];
+                return parts.length ? (
                   <Alert
                     type="success" showIcon style={{ marginBottom: 12 }}
-                    message={`线索来源：${src.map((m) => `${m.name} v${m.version}`).join('、')}`}
-                    description="这些模型产出的线索会挂到本场景，创建后即可被队列取到。"
+                    message={`线索来源：${parts.join('、')}`}
+                    description="创建后即可被队列取到。事件规则在工小数日更时执行，也可在调度中心手动触发。"
                   />
                 ) : (
                   <Alert
@@ -372,13 +509,13 @@ function SceneWizard({ open, onClose, onCreated }) {
                     message="这个场景没有线索来源，创建后不会进队列"
                     description={
                       <>
-                        队列按模型分值取信号，没有任何模型产出编码为
+                        没有模型产出编码为
                         <code className="mono"> {data.code || '（未填）'} </code>
-                        的线索，所以它会一直空转——已实现的场景里现在就有 12 个是这样。
+                        的线索，也没有配事件规则，所以它会一直空转——
+                        已实现的场景里现在就有 10 个是这样。
                         <br />
-                        要让它真的跑起来，得先在工小数登记一个产出本场景线索的模型，
-                        或者补一条事件规则（如「新舆情情感分低于阈值且客户有敞口即出线索」）。
-                        场景配置可以先建好，但请知道它此刻还领不到东西。
+                        配置可以先建好，来源以后补：回到第 2 步配一条事件规则，
+                        或在工小数登记一个产出本场景线索的模型。
                       </>
                     }
                   />

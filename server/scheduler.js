@@ -21,7 +21,7 @@ import { flushNow } from '../src/core/db/sync.js';
 import { getState } from '../src/core/store.js';
 import { config } from './config.js';
 import { runDailyLake } from './lakejobs.js';
-import { LEAD_SCENES } from '../src/core/lake/modelConfig.js';
+import { hasLeadSource } from '../src/core/lake/modelConfig.js';
 
 const tasks = [];
 const running = new Set();
@@ -102,9 +102,9 @@ export function startScheduler(log) {
   }
 
   const impl = getState().scenes.filter((s) => s.impl);
-  const orphan = impl.filter((s) => !LEAD_SCENES.includes(s.code));
+  const orphan = impl.filter((s) => !hasLeadSource(s));
   if (orphan.length) {
-    log.warn(`${orphan.length} 个场景没有任何模型产线索，队列永远取不到它们：`
+    log.warn(`${orphan.length} 个场景既无模型产线索也未配事件规则，队列取不到它们：`
       + orphan.map((s) => s.code).join('、'));
   }
 

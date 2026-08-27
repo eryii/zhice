@@ -10,7 +10,7 @@ import { useState, useEffect } from 'react';
 import { Card, Table, Button, Tag, Space, App as AntApp } from 'antd';
 import { useStore } from '../core/store.js';
 import { fmtTime } from '../core/format.js';
-import { LEAD_SCENES, ALL_MODELS } from '../core/lake/modelConfig.js';
+import { hasLeadSource, leadSourcesOf } from '../core/lake/modelConfig.js';
 import { run, runNext } from '../core/engine.js';
 import { PageHeader } from '../components/Common.jsx';
 import { api } from '../shell/serverPorts.js';
@@ -61,7 +61,7 @@ export default function Scheduler() {
   /* 场景表里如实标出有没有数据来源。缺数据源是要解决的问题，
      不是要藏起来的细节——12 个场景队列永远取不到它们。 */
   const scenes = state.scenes.filter((s) => s.impl)
-    .map((s) => ({ ...s, scheduled: LEAD_SCENES.includes(s.code) }))
+    .map((s) => ({ ...s, scheduled: hasLeadSource(s) }))
     .sort((a, b) => Number(b.scheduled) - Number(a.scheduled));
 
   const runQueueOnce = async () => {
@@ -186,17 +186,17 @@ export default function Scheduler() {
               title: '线索来源',
               key: 'source',
               render: (_, s) => {
-                const models = ALL_MODELS.filter((m) => m.scenes[0] === s.code);
-                if (!models.length) {
+                const src = leadSourcesOf(s);
+                if (!src.length) {
                   return (
                     <span className="muted" style={{ fontSize: 12 }}>
-                      无——没有模型产出这个场景的线索，队列永远取不到它
+                      无——既无模型产线索也未配事件规则，队列取不到它
                     </span>
                   );
                 }
-                return models.map((m) => (
-                  <Tag key={m.id} style={{ marginInlineEnd: 4 }}>
-                    {m.name} v{m.version}
+                return src.map((x) => (
+                  <Tag key={x.label} color={x.kind === 'rule' ? 'purple' : undefined} style={{ marginInlineEnd: 4 }}>
+                    {x.label}
                   </Tag>
                 ));
               },

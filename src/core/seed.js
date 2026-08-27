@@ -67,10 +67,17 @@ export const SCENES = [
   { code: 'MK-10', name: '大额资金流出挽留', engine: 'mk', stage: '挽回', signal: '单笔或累计大额他行转出', action: '挽留走访 / 产品置换', impl: true,  squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
   { code: 'MK-11', name: '客户活跃度衰减预警', engine: 'mk', stage: '挽回', signal: '交易频次、余额、登录三降', action: '关系维护 / 权益召回', impl: false },
   // 风控 11 类
-  { code: 'RK-01', name: '授信客户负面舆情', engine: 'rk', stage: '贷前', signal: '负面新闻、诉讼、行政处罚、失信', action: '风险排查 / 授信复审', impl: true, squad: ['filter','assess','review','dispatch'], sla: 4, cron: '0 */2 * * *', brake: true },
+  /* leadRule：事件型线索。舆情是「新发生了什么」，不是「现在什么样」——
+     窗口聚合会把「新」抹掉，所以它不走评分卡，走入湖即判的规则。 */
+  { code: 'RK-01', name: '授信客户负面舆情', engine: 'rk', stage: '贷前', signal: '负面新闻、诉讼、行政处罚、失信', action: '风险排查 / 授信复审', impl: true, squad: ['filter','assess','review','dispatch'], sla: 4, brake: true,
+    leadRule: { table: 'lake_news', windowDays: 30, requireExposure: true, level: '橙',
+      where: [{ field: 'sentiment', op: 'lt', value: -0.6 }, { field: 'relevance', op: 'gte', value: 0.6 }] } },
   { code: 'RK-02', name: '关联担保圈风险传导', engine: 'rk', stage: '贷前', signal: '担保圈内任一主体劣变', action: '圈内批量排查', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
   { code: 'RK-03', name: '集团客户统一授信超限', engine: 'rk', stage: '贷前', signal: '集团口径合计敞口越限', action: '授信压降 / 额度重排', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
-  { code: 'RK-04', name: '押品价值与权属异动', engine: 'rk', stage: '贷中', signal: '评估价下降、查封、顺位变化', action: '押品重估 / 追加担保', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24, cron: '0 8 * * *' },
+  { code: 'RK-04', name: '押品价值与权属异动', engine: 'rk', stage: '贷中', signal: '评估价下降、查封、顺位变化', action: '押品重估 / 追加担保', impl: true, squad: ['filter','assess','review','dispatch'], sla: 24,
+    // 抵押率越 90% 是行内红线；评分卡里没有押品入参，这条是唯一会看它的地方
+    leadRule: { table: 'lake_collateral', windowDays: 90, requireExposure: true, level: '橙',
+      where: [{ field: 'ltv', op: 'gt', value: 90 }] } },
   { code: 'RK-05', name: '受托支付资金回流疑点', engine: 'rk', stage: '贷中', signal: '放款资金短期回流关联方', action: '用途核查 / 提前收回', impl: true, squad: ['filter','assess','review','dispatch'], sla: 8, cron: '0 */6 * * *', brake: true },
   { code: 'RK-06', name: '贷款资金用途偏离', engine: 'rk', stage: '贷中', signal: '流向与约定用途不符', action: '用途整改 / 违约认定', impl: false },
   { code: 'RK-07', name: '五级分类下迁与逾期劣变', engine: 'rk', stage: '贷后', signal: '分类下迁、逾期天数越档', action: '催收 / 资产保全', impl: true, squad: ['filter','assess','review','dispatch'], sla: 8, cron: '0 7 * * *' },
