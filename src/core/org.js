@@ -186,6 +186,17 @@ export const DEPT_POSITIONS = Object.values(LINE_DEPT);
 /** 场景的归口岗位。显式 owner 优先，否则按条线推定 */
 export const sceneOwner = (scene) => (scene && scene.owner) || LINE_DEPT[scene?.engine] || null;
 
+/** 归口部门那个岗位上的**人**。
+    sceneOwner() 返回的是岗位 id（deptAdminMk），而工单的 assignee 是用户 id
+    （chen）——两者混用会让工单上显示成 deptAdminMk 这样的原始串。
+    需要派单给归口部门时用这个。 */
+export const sceneOwnerUser = (scene) => {
+  const pos = sceneOwner(scene);
+  if (!pos) return null;
+  const u = USERS.find((x) => x.position === pos);
+  return u ? u.id : null;
+};
+
 /** 归口部门的显示名 */
 export const sceneOwnerName = (scene) => {
   const p = POSITIONS[sceneOwner(scene)];

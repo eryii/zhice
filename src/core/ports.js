@@ -37,13 +37,16 @@ let dataImpl = null;
 
 export function configureDataPort(fn) { dataImpl = fn; }
 
-/** 取一次数。未接入时明确说「未接入」，不返回假数据冒充取到了。 */
+/** 取一次数。未接入时明确说「未接入」，不返回假数据冒充取到了。
+ *  ctx.args 是模型这一轮给的业务参数（窗口、条数…），原样透传给用数平台。 */
 export async function dataQuery(tool, customerId, ctx) {
   if (!dataImpl) return { unavailable: true, summary: '用数平台未接入', data: null };
   /* 制度条款存在库里（kb_policies），但「本场景声明适用哪几条」是 Skill 的属性，
      库不知道，所以把声明的条款 id 一并带下去，服务端只拿它排序。 */
   const refs = ctx?.sceneCode ? declaredRefs(ctx.sceneCode) : [];
-  return dataImpl(tool, customerId, refs.length ? { refs } : undefined);
+  const args = ctx?.args || null;
+  if (!refs.length && !args) return dataImpl(tool, customerId, undefined);
+  return dataImpl(tool, customerId, { ...(refs.length ? { refs } : {}), ...(args ? { args } : {}) });
 }
 
 function declaredRefs(sceneCode) {
@@ -138,22 +141,36 @@ export function agentLoopAvailable() {
   return portMode('model') === 'real' && isLLMReady();
 }
 
-/** 把工具白名单转成 OpenAI function-calling 的 schema */
+/** 把工具白名单转成 OpenAI function-calling 的 schema。
+ *
+ * description 带上返回内容说明与用法示例——工具接口要按人机界面的标准下功夫，
+ * 只写一句「客户画像（来源：CIF）」，模型既不知道能拿到什么字段，也不知道
+ * 有哪些参数可调。参数声明在 flow.js 的 TOOLS[].params 里，与这里一一对应。
+ */
 export function toolSchemas(names, meta) {
-  return names.map((n) => ({
-    type: 'function',
-    function: {
-      name: n,
-      description: `${meta[n]?.name || n}（来源：${meta[n]?.from || '—'}）`,
-      parameters: {
-        type: 'object',
-        properties: {
-          reason: { type: 'string', description: '为什么这一步需要取这个数' },
+  return names.map((n) => {
+    const t = meta[n] || {};
+    const desc = [
+      `${t.name || n}（来源：${t.from || '—'}）`,
+      t.desc || '',
+      t.example ? `示例调用：${t.example}` : '',
+    ].filter(Boolean).join('\n');
+    return {
+      type: 'function',
+      function: {
+        name: n,
+        description: desc,
+        parameters: {
+          type: 'object',
+          properties: {
+            ...(t.params || {}),
+            reason: { type: 'string', description: '为什么这一步需要取这个数' },
+          },
+          required: ['reason'],
         },
-        required: ['reason'],
       },
-    },
-  }));
+    };
+  });
 }
 
 /** 系统提示词与首轮 user 消息——与单次调用共用同一套人设和输出契约 */

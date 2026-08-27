@@ -29,7 +29,7 @@ import { LEAD_SCENES } from './lake/modelConfig.js';
 import { sellableTo, productById } from './lake/products.js';
 import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
 import { getLLMConfig } from './llm.js';
-import { routeAssignee, escalationChain, profile } from './org.js';
+import { routeAssignee, escalationChain, profile, sceneOwnerUser } from './org.js';
 
 const st = () => getState();
 const AGENT_NAMES = {};
@@ -468,7 +468,13 @@ export async function run(sceneCode, opts = {}) {
           for (const call of step.toolCalls) {
             const tname = call.function?.name;
             let why = '';
-            try { why = JSON.parse(call.function?.arguments || '{}').reason || ''; } catch { /* 参数不合法就不记原因 */ }
+            let args = null;
+            try {
+              // reason 是给人看的留痕，其余键是业务参数（窗口、条数…），透传给用数平台
+              const { reason, ...rest } = JSON.parse(call.function?.arguments || '{}');
+              why = reason || '';
+              if (Object.keys(rest).length) args = rest;
+            } catch { /* 参数不合法就不记原因，也不带参数——用数平台会走默认值 */ }
             // 白名单之外的调用一律拒绝，并把拒绝也告诉模型——这是 tool-call restriction
             if (!allowed.includes(tname)) {
               messages.push({ role: 'tool', tool_call_id: call.id, content: `未授权的工具：${tname}` });
@@ -486,16 +492,23 @@ export async function run(sceneCode, opts = {}) {
               callId: call.id, tool: tname,
               toolName: tmeta0.name || tname,
               from: tmeta0.from || '—',
-              domain: tmeta0.domain || (tmeta0.federated ? 'fed' : 'internal'),
+              domain: tmeta0.domain || 'internal',
               why,
+              args,
             });
             const ts2 = span(`tool.${tname}`, 'tool', s.spanId);
             // eslint-disable-next-line no-await-in-loop
             const q = tname === 'graph_query'
               ? { summary: customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0', data: null }
-              : await dataQuery(tname, customer ? customer.id : null, { sceneCode });
+              : await dataQuery(tname, customer ? customer.id : null, { sceneCode, args });
             ts2.end = Date.now() - t0;
-            ts2.attrs = { 来源: (TOOLS[tname] || {}).from || '—', 轮次: rounds + 1, 取数理由: why || '—', 返回: q.summary };
+            ts2.attrs = {
+              来源: (TOOLS[tname] || {}).from || '—', 轮次: rounds + 1,
+              取数理由: why || '—',
+              // 参数落进 Trace：口径对不对得上，事后要能查
+              ...(args ? { 取数参数: JSON.stringify(args) } : {}),
+              返回: q.summary,
+            };
             if (q.unavailable) ts2.status = 'degraded';
             if (q.data) evidence[tname] = q.data;
             usedTools += 1;
@@ -726,7 +739,11 @@ export async function run(sceneCode, opts = {}) {
         const c = cid ? store.customer(cid) : null;
         // 属地路由：归属客户经理 → 属地支行 × 客户类型 → 沿机构树上收 → 省行条线部门
         const route = routeAssignee(c, scene.engine);
-        const assignee = route.to;
+        /* 模型不可用（降级）时改派归口运营而不是一线客户经理：
+           能处理「研判没跑成」这件事的是能改模型配置、能重新触发的人，
+           不是等着接单去拜访客户的人。 */
+        const pending = runRec.degraded;
+        const assignee = pending ? (sceneOwnerUser(scene) || route.to) : route.to;
 
         if (makesOrder && dry) {
           // dry 模式仍然算等级、SLA、路由——那些是要度量的东西；只是不落库不发人
@@ -734,16 +751,21 @@ export async function run(sceneCode, opts = {}) {
         } else if (makesOrder) {
           const o = {
             id: store.nextOrderId(), scene: sceneCode, engine: scene.engine, customerId: cid,
-            title: `${c ? c.name : ''} · ${scene.name}`, level: finalLevel, status: 'NEW',
+            title: `${c ? c.name : ''} · ${scene.name}`, level: finalLevel,
+            status: pending ? 'PENDING_AI' : 'NEW',
             // 两个等级都留着：界面要能说清「信号说黄、研判上调到橙」
             signalLevel: sigLevel, judgedLevel: judged || null,
             assignee, orgId: c ? c.orgId : null, routeReason: route.reason,
             createdAt: Date.now(), slaDue: Date.now() + slaHours * 3600e3,
-            aiSummary: analysis ? analysis.conclusion : script.title,
+            aiSummary: pending
+              ? `【未经研判】${script.title}。模型端点不可用，本条尚未产出分析，请运营处理后重新触发。`
+              : (analysis ? analysis.conclusion : script.title),
             analysis, advice, runId, humanReview: guard ? guard.humanReview : false,
             value: advice ? advice.estValue : null, prob: advice ? advice.successProb : null,
             timeline: [
-              { time: Date.now(), text: `AI 推送生成工单（${runId} · Skill v${skillVer}）`
+              { time: Date.now(), text: pending
+                ? `模型不可用，落为待研判（${runId}）`
+                : `AI 推送生成工单（${runId} · Skill v${skillVer}）`
                 + (related.length ? `，并入同客户 ${related.length} 条信号` : '') },
               { time: Date.now(), text: `派单至 ${profile(assignee)?.name || assignee}：${route.reason}` },
             ],
@@ -760,8 +782,12 @@ export async function run(sceneCode, opts = {}) {
           runRec.counts.orders++;
 
           deliver({
-            to: assignee, channel: 'todo',
-            title: `【${scene.engine === 'mk' ? '商机' : '风险'}·${finalLevel}级】${o.title}`,
+            to: assignee,
+            // 待研判的不进一线待办，走信息号提醒运营——待办是「该去办事了」的语义
+            channel: pending ? 'imsg' : 'todo',
+            title: pending
+              ? `【待研判】${o.title}：模型不可用，未产出分析`
+              : `【${scene.engine === 'mk' ? '商机' : '风险'}·${finalLevel}级】${o.title}`,
             body: o.aiSummary.slice(0, 60), orderId: o.id,
           });
         } else if (!dry) {

@@ -384,6 +384,10 @@ export const store = {
 
 /* ---------- 展示映射 ---------- */
 export const ORDER_STATUS = {
+  /* 模型不可用时落这个状态：信号不能凭空消失，但也不该推一张「AI 已研判」
+     的空壳单给一线——它有客户、有等级、有 SLA，唯独没有分析，而收件人
+     无从分辨。所以留住工单、改派归口运营、不进一线待办。 */
+  PENDING_AI: { label: '待研判', color: 'purple' },
   NEW: { label: '待处理', color: 'blue' },
   WORKING: { label: '处理中', color: 'gold' },
   DONE: { label: '已办结', color: 'green' },

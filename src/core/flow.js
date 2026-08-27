@@ -128,15 +128,84 @@ export const nodeLabel = (n) => NODE_TYPES[n.type]?.name || n.type;
 
 /* from 对齐 core/lake/domains.js 的来源域：行内自有 / 外部引入 / 加工产出，
    界面上按它上色，一眼看出这条数据从哪来。 */
+/* desc / params / example 是给模型看的，不是给人看的——工具接口要按人机界面
+   的标准下功夫。原来八个工具共用同一个 schema，业务参数一个没有：还款永远
+   返回「近 24 期、无时间窗」，舆情永远「近 20 条」。于是工单上会同时出现
+   「经营回款占比 0%」（模型证据，近 90 天口径）和「50%」（取数摘要，全期口径），
+   同一份还款记录两个数。那不是模型没想到按窗口看，是接口没给它说的机会。
+
+   window_days 用 enum 而不是自由整数，是防呆：模型填不出 87 天这种没人用的
+   窗口。描述里直接写明哪个值与特征库口径一致，口径对齐从此是接口自带的，
+   不靠谁记得。 */
+const WINDOW = (def, note) => ({
+  type: 'integer', enum: [30, 90, 180, 365], default: def,
+  description: `回溯窗口（天）。${note}`,
+});
+const LIMIT = (def, max) => ({
+  type: 'integer', default: def, maximum: max,
+  description: `最多返回多少条，默认 ${def}`,
+});
+
 export const TOOLS = {
-  customer_profile: { name: '客户画像', from: 'CIF 主数据', domain: 'internal' },
-  credit_exposure: { name: '授信敞口', from: '信贷系统', domain: 'internal' },
-  repayment: { name: '还款记录', from: '信贷系统', domain: 'internal' },
-  collateral: { name: '押品信息', from: '押品系统', domain: 'internal' },
-  graph_query: { name: '关系图谱', from: '图库 · Neo4j', domain: 'internal' },
-  news_search: { name: '舆情检索', from: '第三方舆情服务商', domain: 'external' },
-  product_match: { name: '产品匹配', from: '产品目录', domain: 'derived' },
-  policy_lookup: { name: '制度条款', from: '知识库', domain: 'derived' },
+  customer_profile: {
+    name: '客户画像', from: 'CIF 主数据', domain: 'internal',
+    desc: '客户主数据一行：名称、类型、行业、内部评级、归属机构与客户经理、注册年份、标签。',
+  },
+  credit_exposure: {
+    name: '授信敞口', from: '信贷系统', domain: 'internal',
+    desc: '授信总额、已用信、对外担保、AUM，金额单位万元；附带用信占比。',
+  },
+  repayment: {
+    name: '还款记录', from: '信贷系统', domain: 'internal',
+    desc: '按到期日倒序的还款明细。金额单位万元，overdue_days 为逾期天数，'
+      + 'source 为还款来源（经营回款 / 股东借款 / 变卖资产 / 其他）——'
+      + '来源由经营回款转向其余三类，通常比逾期天数更早反映经营劣变。',
+    params: {
+      window_days: WINDOW(90, '特征库与模型证据用的是 90 天；要与 reason code 对照就取 90，否则两个数会打架'),
+      limit: LIMIT(24, 60),
+    },
+    example: '{"window_days": 90, "reason": "核实经营回款占比是否如模型证据所述跌至 0%"}',
+  },
+  collateral: {
+    name: '押品信息', from: '押品系统', domain: 'internal',
+    desc: '押品估值历史，按估值日倒序。value 为评估价（万元），ltv 为抵押率（百分数，'
+      + '超过 100 即资不抵押），status 为权属状态（正常 / 查封）。估值约每 60 天一次，'
+      + '要看趋势就把窗口放长。',
+    params: {
+      window_days: WINDOW(365, '押品估值稀疏，窗口太短会只剩一条看不出趋势'),
+      limit: LIMIT(20, 60),
+    },
+    example: '{"window_days": 365, "reason": "评分卡没有押品入参，需要单独确认抵押率与权属"}',
+  },
+  graph_query: {
+    name: '关系图谱', from: '图库 · Neo4j', domain: 'internal',
+    desc: '按担保 / 股权关系做多跳遍历，返回关联主体与路径。',
+  },
+  news_search: {
+    name: '舆情检索', from: '第三方舆情服务商', domain: 'external',
+    desc: '舆情原文，按发布时间倒序。sentiment 为情感分（负值为负面），'
+      + 'relevance 为相关度。注意：读的是已入湖的舆情表，不会实时调服务商接口。'
+      + '特征库里只有聚合值（近 30 天负面条数、最低情感分），标题原文只有这里有。',
+    params: {
+      window_days: WINDOW(30, '特征库用的是 30 天；要引原文写进工单可以放宽'),
+      limit: LIMIT(20, 50),
+      negative_only: {
+        type: 'boolean', default: false,
+        description: '只返回情感分为负的。排查风险时通常置 true，避免正面消息占满条数上限',
+      },
+    },
+    example: '{"window_days": 90, "negative_only": true, "reason": "确认押品查封是否已有公开信息印证"}',
+  },
+  product_match: {
+    name: '产品匹配', from: '产品目录', domain: 'derived',
+    desc: '该客户的**可售清单**——这是准入结果不是推荐。'
+      + '给出的产品名必须取自这里，越界的会被规则层剔除并留痕。',
+  },
+  policy_lookup: {
+    name: '制度条款', from: '知识库', domain: 'derived',
+    desc: '行内制度全文。本场景 Skill 声明适用的条款排在前面，其余一并给出——'
+      + '排序而非过滤，适用性由你自己判断。',
+  },
 };
 
 /* 隐私计算原来在这儿挂着两个工具（他行共债、银税联合评分），研判时现场跑一遍

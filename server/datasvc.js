@@ -19,6 +19,24 @@ const money = (n) => (n == null ? '—' : `${Number(n).toLocaleString('zh-CN')} 
 /* 抵押率存的是百分数（59.5 表示 59.5%），不是比率 */
 const pct = (n) => (n == null ? '—' : `${Number(n).toFixed(1)}%`);
 
+/* 模型给的参数一律夹到声明的值域里再用——schema 里写了 enum 与 maximum，
+   但那是**约定**不是保证：模型可以吐出 enum 之外的值，端点也不会替我们挡。
+   越界就回落到默认值，不报错——取数不该因为一个参数写歪就整轮失败。 */
+const pick = (args, key, allowed, def) => {
+  const v = Number((args || {})[key]);
+  return allowed.includes(v) ? v : def;
+};
+const cap = (args, key, def, max) => {
+  const v = Number((args || {})[key]);
+  return Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), max) : def;
+};
+const WINDOWS = [30, 90, 180, 365];
+
+/* 每个工具都在 summary 里写明自己用的窗口。工单上曾经同时出现
+   「经营回款占比 0%」（模型证据，近 90 天）和「50%」（取数摘要，全期），
+   同一份还款记录两个数——根因是取数没有窗口概念，摘要也没说自己算的是什么。 */
+const win = (d) => `近 ${d} 天`;
+
 const TOOL_IMPL = {
   async customer_profile(id) {
     const [c] = await query(
@@ -44,33 +62,51 @@ const TOOL_IMPL = {
     };
   },
 
-  async collateral(id) {
+  async collateral(id, ctx) {
+    const days = pick(ctx?.args, 'window_days', WINDOWS, 365);
+    const lim = cap(ctx?.args, 'limit', 20, 60);
     const rows = await query(
       `select collateral_id, name, valuation_date, value, ltv, status
-         from lake_collateral where customer_id = $1
-        order by valuation_date desc limit 20`, [id],
+         from lake_collateral
+        where customer_id = $1 and valuation_date >= current_date - ($2 || ' days')::interval
+        order by valuation_date desc limit $3`, [id, String(days), lim],
     );
-    if (!rows.length) return { summary: '无押品记录', data: [] };
+    if (!rows.length) return { summary: `${win(days)}无押品估值记录`, data: [] };
     const latest = rows[0];
     const seized = rows.filter((r) => r.status && r.status !== '正常');
+    // 首末对比：只报一个「最新抵押率」看不出是在恶化还是在改善
+    const oldest = rows[rows.length - 1];
+    const delta = Number(oldest.value) > 0
+      ? ((Number(latest.value) - Number(oldest.value)) / Number(oldest.value)) * 100
+      : null;
     return {
-      summary: `${rows.length} 条估值记录，最新抵押率 ${pct(latest.ltv)}`
+      summary: `${win(days)} ${rows.length} 条估值，最新抵押率 ${pct(latest.ltv)}`
+        + (delta != null && rows.length > 1 ? `，评估价较窗口首次 ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%` : '')
         + (seized.length ? `；${seized.length} 项状态异常（${seized[0].status}）` : ''),
       data: rows,
     };
   },
 
-  async news_search(id) {
+  async news_search(id, ctx) {
+    const days = pick(ctx?.args, 'window_days', WINDOWS, 30);
+    const lim = cap(ctx?.args, 'limit', 20, 50);
+    const negOnly = (ctx?.args || {}).negative_only === true;
     const rows = await query(
       `select published_at, source, title, sentiment, relevance
-         from lake_news where customer_id = $1
-        order by published_at desc limit 20`, [id],
+         from lake_news
+        where customer_id = $1
+          and published_at >= now() - ($2 || ' days')::interval
+          and ($3::boolean is false or sentiment < 0)
+        order by published_at desc limit $4`, [id, String(days), negOnly, lim],
     );
-    if (!rows.length) return { summary: '近期无相关舆情', data: [] };
+    if (!rows.length) {
+      return { summary: `${win(days)}无${negOnly ? '负面' : '相关'}舆情`, data: [] };
+    }
     const neg = rows.filter((r) => Number(r.sentiment) < 0);
+    const worst = neg.slice().sort((a, b) => Number(a.sentiment) - Number(b.sentiment))[0];
     return {
-      summary: `${rows.length} 条舆情，其中负面 ${neg.length} 条`
-        + (neg.length ? `；最负面：${neg[0].title}` : ''),
+      summary: `${win(days)} ${rows.length} 条舆情${negOnly ? '（仅负面）' : `，其中负面 ${neg.length} 条`}`
+        + (worst ? `；最负面：${worst.title}（${Number(worst.sentiment).toFixed(2)}）` : ''),
       data: rows,
     };
   },
@@ -109,17 +145,21 @@ const TOOL_IMPL = {
     };
   },
 
-  async repayment(id) {
+  async repayment(id, ctx) {
+    const days = pick(ctx?.args, 'window_days', WINDOWS, 90);
+    const lim = cap(ctx?.args, 'limit', 24, 60);
     const rows = await query(
       `select due_date, due_amt, paid_amt, paid_date, overdue_days, source
-         from lake_repayment where customer_id = $1
-        order by due_date desc limit 24`, [id],
+         from lake_repayment
+        where customer_id = $1 and due_date >= current_date - ($2 || ' days')::interval
+        order by due_date desc limit $3`, [id, String(days), lim],
     );
-    if (!rows.length) return { summary: '无还款记录', data: [] };
+    if (!rows.length) return { summary: `${win(days)}无还款记录`, data: [] };
     const overdue = rows.filter((r) => Number(r.overdue_days) > 0);
     const oper = rows.filter((r) => r.source === '经营回款').length;
+    const maxOd = Math.max(...rows.map((r) => Number(r.overdue_days) || 0));
     return {
-      summary: `${rows.length} 期还款，逾期 ${overdue.length} 期`
+      summary: `${win(days)} ${rows.length} 期还款，逾期 ${overdue.length} 期、最长 ${maxOd} 天`
         + `；经营回款占比 ${((oper / rows.length) * 100).toFixed(0)}%`,
       data: rows,
     };
