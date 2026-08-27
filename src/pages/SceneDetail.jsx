@@ -29,40 +29,6 @@ import { PageIcon, ActionIcon } from '../icons.jsx';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
 
 
-/** cron → 中文描述。只覆盖本项目用到的两种写法，覆盖不了就原样显示 */
-function cronText(cron) {
-  if (!cron) return '未配置';
-  const p = cron.split(' ');
-  const step = /^\*\/(\d+)$/.exec(p[1]);
-  if (step) return `每 ${step[1]} 小时`;
-  const hm = `${String(p[1]).padStart(2, '0')}:${String(p[0]).padStart(2, '0')}`;
-  if (p[4] === '1-5') return `工作日 ${hm}`;
-  if (p[4] === '*') return `每天 ${hm}`;
-  return cron;
-}
-
-// 极简 cron 预览：支持 "m h * * dow" 与按小时步进的 "m */k * * *"
-function nextRuns(cron, n) {
-  if (!cron) return [];
-  const parts = cron.split(' ');
-  const out = [];
-  let t = new Date(Date.now());
-  const stepHours = /^\*\/(\d+)$/.exec(parts[1]);
-  for (let i = 0; i < 96 && out.length < n; i++) {
-    t = new Date(t.getTime() + 3600e3);
-    const h = t.getHours();
-    const dow = t.getDay();
-    if (stepHours) {
-      if (h % Number(stepHours[1]) === 0) out.push(new Date(t).setMinutes(0, 0, 0));
-      continue;
-    }
-    if (h === Number(parts[1])
-      && (parts[4] === '*' || (parts[4] === '1-5' ? dow >= 1 && dow <= 5 : true))) {
-      out.push(new Date(t).setMinutes(Number(parts[0]) || 0, 0, 0));
-    }
-  }
-  return out;
-}
 
 export default function SceneDetail() {
   const { code } = useParams();
@@ -305,7 +271,14 @@ function FlowTab({ scene, skill, editable = true }) {
         <Descriptions.Item label="处置时限">
           {scene.sla ? `${scene.sla} 小时` : '不限'}
         </Descriptions.Item>
-        <Descriptions.Item label="调度频率">{cronText(scene.cron)}</Descriptions.Item>
+        <Descriptions.Item label="线索来源">
+          {(() => {
+            const ms = ALL_MODELS.filter((m) => m.scenes[0] === scene.code);
+            return ms.length
+              ? ms.map((m) => <Tag key={m.id} style={{ marginInlineEnd: 4 }}>{m.name} v{m.version}</Tag>)
+              : <span style={{ color: 'var(--status-serious)' }}>无 · 队列取不到</span>;
+          })()}
+        </Descriptions.Item>
         <Descriptions.Item label="触达方式">
           {scene.silent
             ? `${scene.channel === 'imsg' ? '信息号' : '邮件'}（不生成工单）`
@@ -746,14 +719,16 @@ function CronTab({ scene, editable = true }) {
     return () => clearInterval(t);
   }, []);
 
-  const list = nextRuns(scene.cron, 5);
+  const models = ALL_MODELS.filter((m) => m.scenes[0] === scene.code);
 
   return (
     <Row gutter={[14, 14]}>
       <Col xs={24} lg={14}>
-        <Card size="small" title="调度配置">
+        <Card size="small" title="处置配置">
           <Descriptions size="small" column={1} bordered>
-            <Descriptions.Item label="cron"><code className="mono">{scene.cron || '—'}</code></Descriptions.Item>
+            <Descriptions.Item label="触发方式">
+              队列作业统一调度，按模型分值从高到低取——场景不再有自己的 cron
+            </Descriptions.Item>
             <Descriptions.Item label="SLA 时限">{scene.sla ? `${scene.sla} 小时` : '—'}</Descriptions.Item>
             <Descriptions.Item label="触达渠道">
               {scene.silent ? (scene.channel === 'imsg' ? '信息号（不生成工单）' : '邮件（不生成工单）') : '待办 + 工单'}
@@ -780,14 +755,25 @@ function CronTab({ scene, editable = true }) {
         </Card>
       </Col>
       <Col xs={24} lg={10}>
-        <Card size="small" title="下 5 次执行" extra={<span className="mono muted">{fmtTime(Date.now())}</span>}>
-          {list.length
-            ? list.map((t) => (
-              <div key={t} className="mono" style={{ fontSize: 12.5, padding: '4px 0', borderBottom: '1px dashed var(--line-1)' }}>
-                {fmtTime(t)}
+        <Card size="small" title="线索来源">
+          {models.length ? (
+            <>
+              {models.map((m) => (
+                <div key={m.id} style={{ padding: '6px 0', borderBottom: '1px dashed var(--line-1)' }}>
+                  <b>{m.name}</b> <span className="mono muted" style={{ fontSize: 12 }}>v{m.version}</span>
+                  <div className="muted" style={{ fontSize: 12 }}>{MODEL_KIND_LABEL[m.kind] || m.kind}</div>
+                </div>
+              ))}
+              <div className="muted" style={{ fontSize: 12, marginTop: 10 }}>
+                这些模型产出的线索挂在本场景。队列按分值排序，本场景没有单独的执行时刻。
               </div>
-            ))
-            : <EmptyState text="未配置 cron" />}
+            </>
+          ) : (
+            <EmptyState
+              text="没有模型产出这个场景的线索"
+              hint="队列永远取不到它。要让它跑起来，需要在工小数登记一个产出本场景线索的模型，或补一条事件规则。"
+            />
+          )}
         </Card>
       </Col>
     </Row>

@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Card, Table, Tag, Button, Modal, Steps, Input, Select, InputNumber,
-  Space, Radio, Result, App as AntApp, Statistic, Row, Col,
+  Space, Radio, Result, Alert, App as AntApp, Statistic, Row, Col,
 } from 'antd';
 import { useStore, store } from '../core/store.js';
 import { fmtDate } from '../core/format.js';
 import { run } from '../core/engine.js';
 import { NODE_TYPES, PIPELINES } from '../core/flow.js';
+import { ALL_MODELS } from '../core/lake/modelConfig.js';
 import { POSITIONS, LINE_DEPT, ownsScene, canCreateScene, primaryLine, ownerForNew, sceneOwner } from '../core/org.js';
 import { PageHeader } from '../components/Common.jsx';
 import { ActionIcon, AgentIcon } from '../icons.jsx';
@@ -181,15 +182,8 @@ function SceneWizard({ open, onClose, onCreated }) {
       impl: true,
       squad: data.squad,
       sla: data.sla,
-      cron: '0 10 * * 1-5',
       channel: data.channel === 'todo' ? undefined : data.channel,
       silent: data.channel !== 'todo',
-      wizardScript: {
-        customer: 'C020',
-        level: '绿',
-        title: '中核装备对公账户日均沉淀升至 8,000 万（环比 +65%）',
-        detail: '近 30 日日均沉淀 8,000 万，上一台阶 4,850 万；来源为工程回款集中入账，预计留存 3 个月以上。',
-      },
     });
 
     if (!store.skillByScene(data.code)) {
@@ -364,6 +358,32 @@ function SceneWizard({ open, onClose, onCreated }) {
 
           {step === 3 && (
             <>
+              {(() => {
+                const src = ALL_MODELS.filter((m) => m.scenes[0] === data.code);
+                return src.length ? (
+                  <Alert
+                    type="success" showIcon style={{ marginBottom: 12 }}
+                    message={`线索来源：${src.map((m) => `${m.name} v${m.version}`).join('、')}`}
+                    description="这些模型产出的线索会挂到本场景，创建后即可被队列取到。"
+                  />
+                ) : (
+                  <Alert
+                    type="warning" showIcon style={{ marginBottom: 12 }}
+                    message="这个场景没有线索来源，创建后不会进队列"
+                    description={
+                      <>
+                        队列按模型分值取信号，没有任何模型产出编码为
+                        <code className="mono"> {data.code || '（未填）'} </code>
+                        的线索，所以它会一直空转——已实现的场景里现在就有 12 个是这样。
+                        <br />
+                        要让它真的跑起来，得先在工小数登记一个产出本场景线索的模型，
+                        或者补一条事件规则（如「新舆情情感分低于阈值且客户有敞口即出线索」）。
+                        场景配置可以先建好，但请知道它此刻还领不到东西。
+                      </>
+                    }
+                  />
+                );
+              })()}
               <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
                 本场景完整声明
               </div>

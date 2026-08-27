@@ -127,9 +127,13 @@ const map = {
       signal: s.signal, action: s.action, impl: !!s.impl, squad: s.squad || [],
       sla: s.sla ?? null, cron: s.cron ?? null, channel: s.channel ?? null,
       silent: !!s.silent, brake: !!s.brake, intervention: s.intervention ?? null,
+      /* extra 装后加的字段，避免每次 hydrate 把它们抹掉。
+         去掉了两个死字段：wizardScript 是早先「断网也能演示」留下的假信号，
+         引擎领不到信号现在直接抛 NO_SIGNAL，没人读它；flow 在流水线改成
+         固定形态之后也没人读了，节点配置搬到了 nodeConfig（按节点类型索引）。 */
       extra: {
-        wizardScript: s.wizardScript, precheck: s.precheck, wizard: s.wizard,
-        flow: s.flow, owner: s.owner, createdBy: s.createdBy, createdAt: s.createdAt,
+        nodeConfig: s.nodeConfig, precheck: s.precheck, wizard: s.wizard,
+        owner: s.owner, createdBy: s.createdBy, createdAt: s.createdAt,
       },
     }),
   },
