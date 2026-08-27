@@ -27,8 +27,8 @@ const VOICE = path.join(HERE, 'out', 'voice');
 const MODEL = process.env.DEMO_TTS_MODEL || 'qwen/qwen-audio-3.0-tts-plus';
 const VOICE_ID = process.env.DEMO_TTS_VOICE || 'longanlingxin';
 /* 接口不收 speed 参数（传了 400），语速偏慢，约 3.7 字/秒。
-   用 ffmpeg 的 atempo 变速不变调收一收，整片能短两分钟。 */
-const TEMPO = Number(process.env.DEMO_TTS_TEMPO || 1.26);
+   用 ffmpeg 的 atempo 变速不变调（1.10x 保持自然舒适语速）。 */
+const TEMPO = Number(process.env.DEMO_TTS_TEMPO || 1.10);
 const CONCURRENCY = 4;
 
 const argv = process.argv.slice(2);

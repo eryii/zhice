@@ -4,6 +4,7 @@
   "version": "4.0.0",
   "type": "module",
   "description": "工小策（营销风控智能体平台）与工小数（行内数据湖与用数平台）",
+  "author": "eryii <czl010106@gmail.com>",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -34,37 +34,47 @@
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;contain:layout style}
 .${NS}-layer *{box-sizing:border-box}
 
-/* ---------- 字幕带：画面下方单独一条，不占画面 ---------- */
-.${NS}-cap{position:absolute;left:0;right:0;bottom:0;height:${BAND}px;
-  display:flex;flex-direction:column;justify-content:center;
-  padding:0 72px 0 76px;
-  background:linear-gradient(100deg,#4A080F 0%,#33060B 46%,#200407 100%);
-  border-top:2px solid #A80D15;
-  box-shadow:0 -1px 0 rgba(255,255,255,.06) inset}
-.${NS}-cap-body{opacity:0;transition:opacity .32s ease;max-width:1600px;
-  border-left:3px solid rgba(255,214,186,.78);padding-left:22px}
-.${NS}-cap-t{font-size:30px;line-height:1.35;font-weight:500;color:#fbf7f5;letter-spacing:.015em}
+/* ---------- 悬浮半透明磨砂胶囊字幕（方案 1） ---------- */
+.${NS}-cap{position:fixed;left:50%;bottom:28px;transform:translate(-50%,12px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  max-width:1420px;min-width:380px;
+  padding:13px 34px;
+  background:rgba(20,10,14,0.85);
+  backdrop-filter:blur(24px) saturate(180%);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid rgba(255,214,186,0.30);
+  border-radius:18px;
+  box-shadow:0 16px 44px rgba(0,0,0,0.55),0 0 0 1px rgba(168,13,21,0.40) inset;
+  opacity:0;pointer-events:none;
+  transition:opacity .35s ease,transform .4s cubic-bezier(.22,1,.36,1)}
+.${NS}-cap.has-content{opacity:1;transform:translate(-50%,0)}
+.${NS}-cap-body{opacity:0;transition:opacity .28s ease;text-align:center;
+  display:flex;flex-direction:column;align-items:center}
+.${NS}-cap-t{font-size:24px;line-height:1.4;font-weight:500;color:#ffffff;
+  letter-spacing:.02em;text-shadow:0 2px 8px rgba(0,0,0,0.6)}
 
-/* 段落角标：占字幕带同一块地方，画面不停 */
-.${NS}-sec{position:absolute;left:76px;right:72px;top:0;bottom:0;
-  display:flex;align-items:center;gap:22px;
-  opacity:0;transform:translateY(10px);
-  transition:opacity .42s ease,transform .52s cubic-bezier(.22,1,.36,1)}
-.${NS}-sec.on{opacity:1;transform:none}
-.${NS}-sec-n{font-family:${MONO};font-size:13px;letter-spacing:.34em;
-  color:rgba(255,214,186,.85);padding:9px 0 9px 0;border-left:3px solid rgba(255,214,186,.78);
-  padding-left:22px;white-space:nowrap}
-.${NS}-sec-t{font-size:33px;font-weight:600;letter-spacing:.08em;color:#fff}
-.${NS}-sec-s{font-size:17px;font-weight:300;color:rgba(251,247,245,.60);letter-spacing:.02em}
-/* 带子上沿那条 2px 红线兼做整体进度 */
-.${NS}-prog{position:absolute;left:0;top:-2px;height:2px;width:0%;
+/* 段落角标：悬浮胶囊内居中对齐 */
+.${NS}-sec{display:none;align-items:center;gap:14px;
+  opacity:0;transform:translateY(6px);
+  transition:opacity .35s ease,transform .4s cubic-bezier(.22,1,.36,1)}
+.${NS}-sec.on{display:flex;opacity:1;transform:none}
+.${NS}-sec-n{font-family:${MONO};font-size:12px;letter-spacing:.2em;
+  color:#FFD6BA;background:rgba(168,13,21,0.75);padding:3px 10px;border-radius:6px;
+  font-weight:600;white-space:nowrap}
+.${NS}-sec-t{font-size:25px;font-weight:600;letter-spacing:.06em;color:#ffffff;
+  text-shadow:0 2px 8px rgba(0,0,0,0.6)}
+.${NS}-sec-s{font-size:15px;font-weight:300;color:rgba(251,247,245,0.85);letter-spacing:.02em}
+
+/* 胶囊上沿进度条 */
+.${NS}-prog{position:absolute;left:18px;right:18px;top:0;height:2px;width:0%;
   background:linear-gradient(90deg,#E8626C,#FFD6BA);
-  box-shadow:0 0 10px rgba(255,150,140,.5);
-  transition:width 1.1s cubic-bezier(.22,1,.36,1)}
-.${NS}-cap-s{margin-top:9px;font-size:17.5px;line-height:1.5;color:rgba(251,247,245,.66);
-  font-weight:300}
-.${NS}-cap-s code{font-family:${MONO};font-size:16px;padding:1px 7px;border-radius:5px;
-  background:rgba(255,255,255,.12);color:#ffd6c2}
+  box-shadow:0 0 10px rgba(255,150,140,0.6);
+  border-radius:999px;
+  transition:width .9s cubic-bezier(.22,1,.36,1)}
+.${NS}-cap-s{margin-top:6px;font-size:15px;line-height:1.4;color:rgba(255,214,186,0.92);
+  font-weight:400}
+.${NS}-cap-s code{font-family:${MONO};font-size:14px;padding:1px 6px;border-radius:4px;
+  background:rgba(255,255,255,0.14);color:#ffd6c2}
 
 /* ---------- 转场页 ---------- */
 .${NS}-chap{position:absolute;inset:0;display:flex;flex-direction:column;
@@ -104,7 +114,7 @@
 .${NS}-steps i.c{background:#fff;box-shadow:0 0 10px rgba(255,255,255,.55)}
 
 /* ---------- 流程图：给没见过这套系统的人先看懂链路 ---------- */
-.${NS}-dia{position:absolute;left:0;right:0;top:0;bottom:${BAND}px;
+.${NS}-dia{position:absolute;left:0;right:0;top:0;bottom:0;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   color:#fff;background:${RED};opacity:0;transition:opacity .62s ease}
 .${NS}-dia.on{opacity:1}
@@ -268,9 +278,9 @@
         <div class="${NS}-dia-in">
           <div class="${NS}-dia-h">从一条信号到一次客户行动</div>
           <div class="${NS}-dia-hr"></div>
-          <div class="${NS}-dia-row"><div class="${NS}-node" style="transition-delay:0.14s"><b>行内数据</b><span>流水·工商·舆情·还款·押品</span></div><div class="${NS}-arw" style="transition-delay:0.52s"></div><div class="${NS}-node" style="transition-delay:0.40s"><b>线索识别</b><span>特征工程与模型打分</span></div><div class="${NS}-arw" style="transition-delay:0.78s"></div><div class="${NS}-node hi" style="transition-delay:0.66s"><b>智能体作业</b><span>六步标准化流水线</span></div><div class="${NS}-arw" style="transition-delay:1.04s"></div><div class="${NS}-node" style="transition-delay:0.92s"><b>业务工单</b><span>责任人·时限·依据</span></div><div class="${NS}-arw" style="transition-delay:1.30s"></div><div class="${NS}-node" style="transition-delay:1.18s"><b>一线处置</b><span>移动端接单与回执</span></div></div>
-          <div class="${NS}-steps6"><i style="transition-delay:1.45s">客群筛选</i><i style="transition-delay:1.55s">指标调取</i><i style="transition-delay:1.65s">深度研判</i><i style="transition-delay:1.75s">行动建议</i><i style="transition-delay:1.85s">合规审查</i><i style="transition-delay:1.95s">精准分发</i></div>
-          <div class="${NS}-dia-cap">信号 → 研判 → 工单 → 处置　全程留痕</div>
+          <div class="${NS}-dia-row"><div class="${NS}-node" style="transition-delay:0.14s"><b>信号入湖</b><span>模型打分 · 事件规则</span></div><div class="${NS}-arw" style="transition-delay:0.52s"></div><div class="${NS}-node hi" style="transition-delay:0.40s"><b>智能体研判</b><span>ReAct 自主取数 · 分析 · 建议</span></div><div class="${NS}-arw" style="transition-delay:0.78s"></div><div class="${NS}-node" style="transition-delay:0.66s"><b>合规审查</b><span>脱敏 · 依据 · 门禁</span></div><div class="${NS}-arw" style="transition-delay:1.04s"></div><div class="${NS}-node" style="transition-delay:0.92s"><b>业务工单</b><span>责任人 · 时限 · 依据</span></div><div class="${NS}-arw" style="transition-delay:1.30s"></div><div class="${NS}-node" style="transition-delay:1.18s"><b>一线处置</b><span>手机接单 · 回写评测</span></div></div>
+          <div class="${NS}-steps6"><i style="transition-delay:1.45s">客户画像</i><i style="transition-delay:1.55s">授信敞口</i><i style="transition-delay:1.65s">舆情检索</i><i style="transition-delay:1.75s">关系图谱</i><i style="transition-delay:1.85s">押品·还款</i><i style="transition-delay:1.95s">产品·制度</i></div>
+          <div class="${NS}-dia-cap">八类取数工具 · 模型自主决定调哪些、调几轮</div>
         </div>
       </div>
       <div class="${NS}-title">
@@ -304,8 +314,9 @@
     version: 2,
 
     /* ---------- 字幕 ---------- */
-    /* 换词时先把文字淡掉再换，底下那层渐变不动——闪的是字，不是整块背景 */
+    /* 换词时先把文字淡掉再换，底下的悬浮磨砂胶囊平滑自适应 */
     caption(text, sub) {
+      const cap = q('cap');
       const body = q('cap-body');
       const write = () => {
         q('cap-t').textContent = text || '';
@@ -313,9 +324,9 @@
         s.innerHTML = sub || '';
         s.style.display = sub ? '' : 'none';
         body.style.opacity = '1';
+        if (text) cap.classList.add('has-content');
       };
       clearTimeout(capTimer);
-      // 带子一直在，只有字在换：先淡掉旧的再写新的
       if ((q('cap-t').textContent || '').trim()) {
         body.style.opacity = '0';
         capTimer = setTimeout(write, 220);
@@ -324,11 +335,14 @@
     captionOff() {
       clearTimeout(capTimer);
       q('cap-body').style.opacity = '0';
-      capTimer = setTimeout(() => { q('cap-t').textContent = ''; }, 500);
+      capTimer = setTimeout(() => {
+        q('cap-t').textContent = '';
+        if (!q('sec').classList.contains('on')) q('cap').classList.remove('has-content');
+      }, 350);
     },
 
     /* ---------- 段落角标 ----------
-     * 不盖画面：字幕带里换一下内容就是了，界面该跑什么继续跑。
+     * 悬浮磨砂胶囊内展示
      */
     section(no, title, sub, step, total) {
       q('cap-body').style.opacity = '0';
@@ -339,9 +353,15 @@
       sec.classList.remove('on');
       void sec.offsetWidth;
       sec.classList.add('on');
+      q('cap').classList.add('has-content');
       if (total) q('prog').style.width = `${(step / total) * 100}%`;
     },
-    sectionOff() { q('sec').classList.remove('on'); },
+    sectionOff() {
+      q('sec').classList.remove('on');
+      if (!q('cap-body').style.opacity || q('cap-body').style.opacity === '0') {
+        q('cap').classList.remove('has-content');
+      }
+    },
 
     /* ---------- 转场页（只留给片头片尾之外的特殊场合） ---------- */
     chapter(no, title, sub, step, total) {
@@ -496,11 +516,8 @@
   };
 
   addStyle(`
-    /* 画面下方让出一条给字幕。改的是高度不是 scale，界面仍是原生分辨率渲染，
-       也不会有任何内容被字幕盖住。 */
-    #root{height:calc(100% - ${BAND}px)!important}
-    /* antd 的浮层是相对视口定位的，会掉进字幕带里，整体抬上来 */
-    .ant-notification-bottomRight,.ant-notification-bottom{bottom:${BAND + 18}px!important}
+    /* #root 100% 满屏原生渲染，不挤压或裁剪任何中后台内容 */
+    #root{height:100%!important}
     /* 页面自己的滚动条在录像里是噪声 */
     ::-webkit-scrollbar{width:0!important;height:0!important}
   `);

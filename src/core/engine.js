@@ -30,6 +30,7 @@ import { sellableTo, productById } from './lake/products.js';
 import { runSubAgent, runSubAgents, verifyConclusion } from './subagent.js';
 import { getLLMConfig } from './llm.js';
 import { routeAssignee, escalationChain, profile, sceneOwnerUser } from './org.js';
+import { TRAJECTORY } from './demo/trajectory.js';
 
 const st = () => getState();
 const AGENT_NAMES = {};
@@ -384,11 +385,15 @@ export async function run(sceneCode, opts = {}) {
       const allowed = cfg(node, 'tools') || defaultTools(scene);
       const maxSteps = cfg(node, 'maxSteps');
       const useAgent = agentLoopAvailable();
+      /* mock 端口重放真实调用捕获的轨迹（见 core/demo/trajectory.js）：
+         轮次、工具调用、取数理由、参数与返回全部来自 capture-agent.mjs 的
+         一次真实调用——断网录制也放得出真实的决策过程。 */
+      const traj = !useAgent && TRAJECTORY[sceneCode] ? TRAJECTORY[sceneCode] : null;
 
       /* ── ① 取数 ── */
       // 本轮真正取到的数据，按工具名归档——evidence.field 只能引用这里面的东西
       const evidence = {};
-      const tools = useAgent ? [] : allowed;
+      const tools = useAgent || traj ? [] : allowed;
       for (const tname of tools) {
         const meta = TOOLS[tname] || { name: tname, from: '—' };
         const ts = span(`tool.${tname}`, 'tool', s.spanId);
@@ -542,6 +547,98 @@ export async function run(sceneCode, opts = {}) {
           授权白名单: allowed.join('、'),
         };
         if (agentAnalysis) analysis = agentAnalysis;
+      } else if (traj) {
+        /* ── ①″ 轨迹回放：把真实调用按原样演一遍 ──
+           回放只发生在 mock 端口且场景有捕获轨迹时。对外行为与真实 ReAct 一致：
+           每轮、每次工具调用、每条取数理由都进 agent:log（画布实时轨迹）与 span
+           （Trace 可复核），最终结论与分析用捕获时模型真实产出。 */
+        const total = traj.rounds.reduce((n, r) => n + r.tools.length, 0);
+        /* 捕获时的客户与本次领取的信号可能不是同一户：把捕获文本里的客户名
+           替换成当前客户，重放的结论才和工单对得上。 */
+        const cName = customer ? customer.name : null;
+        const sub = (text) => (typeof text === 'string' && text && cName
+          && traj.signal.customerName && traj.signal.customerName !== cName
+          ? text.split(traj.signal.customerName).join(cName) : text);
+        emit('agent:log', { runId, node: node.nid, kind: 'start', allowed, maxSteps });
+        let nthCall = 0;
+        for (const [ri, round] of traj.rounds.entries()) {
+          await sleep(opts.fast ? 12 : 170 + Math.random() * 140);
+          emit('agent:log', {
+            runId, node: node.nid, kind: 'round', round: ri + 1,
+            calls: round.tools.length, ms: 0,
+          });
+          for (const call of round.tools) {
+            nthCall += 1;
+            const callId = `replay-${ri + 1}-${nthCall}`;
+            const tmeta = TOOLS[call.tool] || {};
+            const from = call.from || tmeta.from || '—';
+            emit('agent:log', {
+              runId, node: node.nid, kind: 'calling', round: ri + 1,
+              callId, tool: call.tool,
+              toolName: tmeta.name || call.tool,
+              from, domain: tmeta.domain || 'internal',
+              why: sub(call.why), args: call.args,
+            });
+            const ts2 = span(`tool.${call.tool}`, 'tool', s.spanId);
+            await sleep(opts.fast ? 15 : 200 + Math.random() * 220);
+            ts2.end = Date.now() - t0;
+            ts2.attrs = {
+              来源: from, 轮次: ri + 1,
+              取数理由: sub(call.why) || '—',
+              ...(call.args ? { 取数参数: String(call.args) } : {}),
+              返回: sub(call.ret) || '—',
+              回放: '真实调用轨迹',
+            };
+            s.events.push({
+              time: Date.now() - t0, name: 'agent.action',
+              payload: `第 ${ri + 1} 轮 → ${call.tool}${call.why ? `（${sub(call.why)}）` : ''}`,
+            });
+            emit('agent:log', {
+              runId, node: node.nid, kind: 'action', round: ri + 1,
+              callId, tool: call.tool,
+              toolName: tmeta.name || call.tool,
+              from, domain: tmeta.domain || 'internal',
+              why: sub(call.why), ret: sub(call.ret), ms: 0,
+            });
+          }
+        }
+        const f = traj.final;
+        agentAnalysis = {
+          conclusion: sub(f.conclusion),
+          riskLevel: f.riskLevel,
+          confidence: f.confidence,
+          points: (f.points || []).map((p) => ({
+            text: sub(p.text),
+            evidence: p.evidence ? { field: p.evidence.field, value: sub(p.evidence.value) } : null,
+          })),
+          skillVersion: skillVer,
+          advice: f.advice ? {
+            actions: (f.advice.actions || []).map((a) => ({ ...a, title: sub(a.title) })),
+            products: f.advice.products || [],
+            script: sub(f.advice.script),
+          } : null,
+          replay: true,
+        };
+        emit('agent:log', {
+          runId, node: node.nid, kind: 'final', round: traj.rounds.length,
+          level: f.riskLevel, confidence: f.confidence,
+          conclusion: agentAnalysis.conclusion,
+          points: agentAnalysis.points.map((p) => ({
+            text: p.text, field: p.evidence?.field || null, value: p.evidence?.value ?? null,
+          })),
+          actions: (f.advice?.actions || []).length,
+          tokIn: traj.meta?.tokIn || 0, tokOut: traj.meta?.tokOut || 0,
+        });
+        s.attrs = {
+          决策方式: 'ReAct 循环 · 真实调用回放',
+          推理轮次: `${traj.rounds.length} / 上限 ${maxSteps}`,
+          工具调用: total,
+          'tokens.in': traj.meta?.tokIn || 0,
+          'tokens.out': traj.meta?.tokOut || 0,
+          授权白名单: allowed.join('、'),
+          模型: traj.meta?.model || '—',
+        };
+        analysis = agentAnalysis;
       }
 
       /* ── ② 分析 ── */

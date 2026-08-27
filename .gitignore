@@ -9,3 +9,5 @@ dist
 # 演示录制产物（视频、演示专用构建、配音）
 demo/out
 demo/.tts.env
+
+session-ses_*.md

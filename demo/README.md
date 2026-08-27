@@ -4,8 +4,9 @@
 
 | 环节 | 工具 | 许可 | 作用 |
 | --- | --- | --- | --- |
-| 驱动 + 采集 | [Playwright](https://playwright.dev) | Apache-2.0 | 起 Chromium、按剧本操作、`recordVideo` 录成 WebM（VP8） |
-| 编码 + 合成 | [FFmpeg](https://ffmpeg.org) | LGPL/GPL | WebM → H.264 MP4、放大到 1080p、出 720p 与封面、混配音 |
+| 驱动 + 采集 | [Playwright](https://playwright.dev) | Apache-2.0 | 起 Chromium、按剧本操作、注入叠加层；不使用 `recordVideo` |
+| 出画面 | Chromium | BSD | 通过 DevTools `Page.startScreencast` 取 JPEG quality 100 帧 |
+| 编码 + 合成 | [FFmpeg](https://ffmpeg.org) | LGPL/GPL | 按帧时间戳拼片、H.264 编码、出 720p 与封面、混配音 |
 | 字幕与转场 | 本目录的 `overlay.js` | — | 画在页面里，跟着一起被录进帧 |
 | 配音 | OpenRouter TTS（`qwen/qwen-audio-3.0-tts-plus`） | 服务 | 按解说稿逐句合成，画面等音频 |
 
@@ -21,6 +22,8 @@ npm run demo           # 录制 + 合成
 ```
 
 `npm run demo` 等价于 `npm run demo:record && npm run demo:build`。产物在 `demo/out/`：
+录制时会先探测 `127.0.0.1:8787`，如果本机 API 没起，会自动拉起
+`node server/index.js`（`SCHEDULER=off`），录完只关闭自己拉起的进程。
 
 ```
 工小策-演示.mp4        1920×1080 H.264，交付用
@@ -36,7 +39,7 @@ voice/                 逐句配音 mp3 + manifest.json（稿子与时长）+ vo
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 片长 | `script.mjs`。当前是 1:40 的精剪版，砍掉了身份切换、场景列表、Trace 甘特、⌘K |
+| 片长 | `script.mjs`。当前是 1:40 内的工小策全链路版，覆盖驾驶舱、双工作台、场景治理、四段流水线执行、工单、客户联动、合规、审计、一线权限与命令面板（不涉及工小数） |
 | 解说词、镜头顺序、停留时长 | `script.mjs`——只有这一个文件是"内容" |
 | 字幕样式、转场页配色、光标 | `overlay.js` 顶部的 CSS |
 | 语速节奏 | `director.mjs` 的 `holdFor()`，按字数算停留，不写死 |
@@ -111,7 +114,7 @@ node demo/narrate.mjs --force   # 全部重合成
 | `OPENROUTER_API_KEY` | 读 `demo/.tts.env` | 密钥。`.tts.env` 在 `.gitignore` 里 |
 | `DEMO_TTS_VOICE` | `longanlingxin` | 音色 |
 | `DEMO_TTS_MODEL` | `qwen/qwen-audio-3.0-tts-plus` | 换模型即换供应商 |
-| `DEMO_TTS_TEMPO` | `1.12` | 接口不收 `speed`（传了 400），变速用 ffmpeg 的 `atempo` 做，变速不变调 |
+| `DEMO_TTS_TEMPO` | `1.38` | 接口不收 `speed`（传了 400），变速用 ffmpeg 的 `atempo` 做，变速不变调 |
 | `DEMO_NOVOICE=1` | — | 录一版无声的，停留时长退回按字数估 |
 
 **换别家 TTS** 只要改 `narrate.mjs` 里的 `synth()`——一个函数，进去是文本出来是 mp3，

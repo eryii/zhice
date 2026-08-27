@@ -28,6 +28,7 @@ const OUT = path.join(HERE, 'out');
 const SITE = path.join(OUT, 'site');       // 演示专用构建，不动用户的 dist/
 
 const PORT = Number(process.env.DEMO_PORT || 4173);
+const API_PORT = Number(process.env.DEMO_API_PORT || 8787);
 /* 视口即出片尺寸。Playwright 的录制滤镜是
      scale=w='min(iw,W)':h='min(ih,H)':force_original_aspect_ratio=decrease,pad=W:H:0:0:gray
    ——只会往小缩、不会往大放，尺寸对不上就在右下补一块灰边，所以这两个数必须相等。
@@ -161,12 +162,68 @@ async function startServer() {
   throw new Error('vite preview 启动超时');
 }
 
+async function apiReady() {
+  try {
+    const r = await fetch(`http://127.0.0.1:${API_PORT}/api/health`);
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------- 2b. 起本机 API 服务 ----------
+ * 工小数页面和工小策新推送都需要本机 API。已存在就复用；不存在才由录制脚本拉起，
+ * 录完只关闭自己拉起的这一份。
+ */
+async function startApiServer() {
+  if (process.env.DEMO_NO_API) {
+    log('· DEMO_NO_API=1，跳过本机 API 自启动');
+    return null;
+  }
+  if (await apiReady()) {
+    log(`· 本机 API 已就绪 :${API_PORT}`);
+    return null;
+  }
+
+  log(`· 启动本机 API :${API_PORT} …`);
+  const p = spawn('node', ['server/index.js'], {
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      PORT: String(API_PORT),
+      SCHEDULER: process.env.SCHEDULER || 'off',
+      WEB_ORIGIN: process.env.WEB_ORIGIN
+        || `http://127.0.0.1:${PORT},http://localhost:${PORT}`,
+    },
+  });
+  p.stdout.on('data', (b) => {
+    const s = String(b);
+    if (/ERROR|WARN/.test(s)) process.stderr.write(`  [api] ${s}`);
+  });
+  p.stderr.on('data', (b) => process.stderr.write(`  [api] ${b}`));
+
+  for (let i = 0; i < 90; i += 1) {
+    if (await apiReady()) { log('  API 服务就绪'); return p; }
+    if (p.exitCode != null) break;
+    await sleep(500);
+  }
+  try { p.kill('SIGTERM'); } catch { /* 已退出 */ }
+  throw new Error('本机 API 启动超时。请确认 docker compose 里的 Postgres 与 Neo4j 已健康。');
+}
+
 /* ---------- 3. 录 ---------- */
 async function main() {
   await fs.mkdir(OUT, { recursive: true });
   await ensureBuild();
+  const apiServer = await startApiServer();
   const server = await startServer();
-  const stop = () => { try { server.kill('SIGTERM'); } catch { /* 已退出 */ } };
+  const stop = () => {
+    try { server.kill('SIGTERM'); } catch { /* 已退出 */ }
+    if (apiServer) {
+      try { apiServer.kill('SIGTERM'); } catch { /* 已退出 */ }
+    }
+  };
   process.on('SIGINT', () => { stop(); process.exit(130); });
 
   const base = `http://127.0.0.1:${PORT}`;
@@ -207,6 +264,10 @@ async function main() {
       st.settings.ports = { ...st.settings.ports, model: 'mock' };
       st.settings.datasource = 'local';
       st.role = 'zhao';                     // 系统管理员：场景中心与审计流水都在他的菜单里
+      /* 上次录制可能在 RK-01 上开了「研判后人工确认」并同步回服务端，
+         不复位的话第一个触发镜头会卡在确认弹窗上，剧本就走偏了 */
+      const sc = (st.scenes || []).find((x) => x.code === 'RK-01');
+      if (sc) delete sc.intervention;
       localStorage.setItem(k, JSON.stringify(st));
       return true;
     });
@@ -241,6 +302,25 @@ async function main() {
 
   // 界面上属于「这是个演示」的入口不该出现在成片里
   await page.evaluate(() => window.__demo.hideChrome(['演示控制台'])).catch(() => {});
+
+  /* 上一次录制会在 RK-01 上打开「研判后人工确认」并同步回服务端，
+     不从界面复位的话，第一次触发会卡在确认弹窗，剧本就走偏了。
+     服务端水合会延后落地并覆盖本地状态，所以先等它落地、再从界面把开关
+     点回「关」（这一步会同步回服务端），并复读确认它不再回跳。 */
+  await page.evaluate(() => { window.location.hash = '#/scene/RK-01?tab=flow'; });
+  await page.waitForTimeout(2600);
+  for (let i = 0; i < 3; i += 1) {
+    const sw = page.getByRole('switch');
+    const on = await sw.getAttribute('aria-checked').catch(() => null);
+    if (on !== 'true') break;
+    await sw.click();
+    await page.waitForTimeout(900);
+  }
+  const finalSw = await page.getByRole('switch').getAttribute('aria-checked').catch(() => null);
+  if (finalSw === 'true') log('  ⚠︎ RK-01 人工确认开关仍为开，第一次触发会停在确认弹窗');
+  else log('· 已复位 RK-01 的「人工确认」开关（上次录制的残留）');
+  await page.evaluate(() => { window.location.hash = '#/dashboard'; });
+  await page.waitForTimeout(900);
 
   /* ---------- 自己接管截屏 ---------- */
   await fs.rm(FRAMES, { recursive: true, force: true });
