@@ -10,7 +10,7 @@ import { useState, useRef, useReducer, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Select, InputNumber, Switch, Card, Descriptions } from 'antd';
 import { useMotionPrefs } from '../shell/MotionProvider.jsx';
-import { NODE_TYPES, NODE_CONFIG, TOOLS, FED_TOOLS, cfg } from '../core/flow.js';
+import { NODE_TYPES, NODE_CONFIG, TOOLS, cfg } from '../core/flow.js';
 import { USERS, profile } from '../core/org.js';
 import { AgentIcon, ActionIcon } from '../icons.jsx';
 
@@ -241,27 +241,8 @@ function Field({ spec, value, onChange }) {
         value={value || undefined}
         onChange={(v) => onChange(v && v.length ? v : null)}
         options={Object.entries(TOOLS)
-          .filter(([, t]) => !t.federated)
           .map(([k, t]) => ({ value: k, label: `${t.name}　${t.from}` }))}
       />
-    );
-  }
-  if (spec.type === 'fedTools') {
-    return (
-      <>
-        <Select
-          size="small" mode="multiple" allowClear style={{ width: '100%' }}
-          placeholder="不接入联邦数据"
-          value={value || []}
-          onChange={(v) => onChange(v || [])}
-          options={FED_TOOLS.map((k) => ({ value: k, label: `${TOOLS[k].name}　${TOOLS[k].grain}` }))}
-        />
-        {(value || []).length > 0 && (
-          <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
-            参与方仅交换建模结果，明细数据不出域；上下文中呈现为 1~5 档位，模型拿不到原值。
-          </div>
-        )}
-      </>
     );
   }
   if (spec.type === 'tags') {

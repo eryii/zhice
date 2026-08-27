@@ -3,7 +3,6 @@
  *   invokeModel  —— 模型调用
  *   graphQuery   —— 图谱查询
  *   deliver      —— 触达通道
- *   fedCompute   —— 隐私计算取数（工小数的用数能力）
  *   dataQuery    —— 行内取数（同上）
  *
  * 引擎只认这几个函数签名。换真实现＝在下面每个 real* 分支里填端点，
@@ -49,16 +48,6 @@ export async function dataQuery(tool, customerId, ctx) {
 
 function declaredRefs(sceneCode) {
   return store.skillActiveVersion(sceneCode)?.references || [];
-}
-
-let fedImpl = null;
-
-export function configureFedPort(fn) { fedImpl = fn; }
-
-/** 未接入时返回 unavailable，不抛——演示环境缺这项能力也要能跑完 */
-export async function fedCompute(tool, customerId, customerName) {
-  if (!fedImpl) return { unavailable: true, bin: null, trace: [], summary: '隐私计算能力未接入' };
-  return fedImpl(tool, customerId, customerName);
 }
 
 /* ============================================================

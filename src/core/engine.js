@@ -20,7 +20,7 @@ import { getState, store } from './store.js';
 import { emit } from './bus.js';
 import { checkCompliance } from './compliance.js';
 import {
-  invokeModel, graphQuery, deliver, fedCompute, dataQuery, buildAnalysis,
+  invokeModel, graphQuery, deliver, dataQuery, buildAnalysis,
   agentLoopAvailable, toolSchemas, buildAgentMessages, agentStep, parseAnalysis,
 } from './ports.js';
 import { claimSignal, peekSignal } from './db/repo.js';
@@ -363,8 +363,7 @@ export async function run(sceneCode, opts = {}) {
       // 本轮真正取到的数据，按工具名归档——evidence.field 只能引用这里面的东西
       const evidence = {};
       const tools = useAgent ? [] : allowed;
-      const fedTools = cfg(node, 'fedTools') || [];
-      for (const tname of [...tools, ...fedTools]) {
+      for (const tname of tools) {
         const meta = TOOLS[tname] || { name: tname, from: '—' };
         const ts = span(`tool.${tname}`, 'tool', s.spanId);
         await sleep(opts.fast ? 10 : 90 + Math.random() * 120);
@@ -374,7 +373,7 @@ export async function run(sceneCode, opts = {}) {
         let payload = null;
         if (tname === 'graph_query') {
           ret = customer ? `${(await graphQuery(customer.id, null, 1)).nodes.length} 个关联主体` : '0';
-        } else if (!meta.federated) {
+        } else {
           const q = await dataQuery(tname, customer ? customer.id : null, { sceneCode });
           ret = q.summary;
           payload = q.data;
@@ -383,35 +382,10 @@ export async function run(sceneCode, opts = {}) {
         ts.end = Date.now() - t0;
         ts.attrs = { 来源: meta.from, 入参: script.customer || '-', 返回: ret };
         if (payload) evidence[tname] = payload;
-        if (meta.federated) {
-          // 隐私计算走端口，实现在工小数（platform/privacy/）：DH-PSI 求交 +
-          // 加法秘密分享安全求和。参与方数据是合成的，协议是真跑的——但编排层
-          // 不该认识这些，它只知道「有这么一个只读能力」。
-          const res = customer
-            ? await fedCompute(tname, customer.id, customer.name)
-            : { bin: 1, trace: [], summary: '无客户上下文，跳过' };
-          ts.attrs.返回 = res.unavailable ? '能力未接入' : `第 ${res.bin} 档`;
-          ts.attrs.粒度 = meta.grain;
-          ts.attrs.协议 = 'DH-PSI + 加法秘密分享';
-          ts.attrs.隐私约束 = '参与方不交换明细，仅交换建模结果';
-          ts.attrs.过程 = res.summary;
-          res.trace.forEach((x) => ts.events.push({
-            time: Date.now() - t0,
-            name: `privacy.${x.phase}`,
-            payload: `[${x.party}] ${x.detail}${x.note ? `｜${x.note}` : ''}`,
-          }));
-          ts.events.push({
-            time: Date.now() - t0,
-            name: 'privacy.binned_only',
-            payload: `${meta.name} → 第 ${res.bin} 档，聚合原值已丢弃`,
-          });
-        }
       }
       s.attrs = {
-        工具调用: tools.length + fedTools.length,
-        行内取数: tools.length,
-        联邦取数: fedTools.length || '未接入',
-        上下文包: '客户画像 + 敞口 + 关系 + 知识片段' + (fedTools.length ? ' + 联邦分箱' : ''),
+        工具调用: tools.length,
+        上下文包: '客户画像 + 敞口 + 关系 + 知识片段',
       };
 
       /* ── ①' ReAct：模型自主决定取哪些数 ──
